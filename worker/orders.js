@@ -258,16 +258,16 @@ export function abandonClaimStatement(env, { cafeId, key, fingerprint, now }) {
 }
 
 // A staff payment-status change, split into the SET fragments it always uses so the handler and the
-// test harness apply exactly the same statement. `guardPaid` is true for the values that assert the
-// ticket is not paid: "unpaid", "submitted" and "failed" must never undo a confirmed payment.
-// "counter" and "confirmed" both mean money was taken, so they stay unguarded — correcting the rail is
-// not a downgrade.
+// test harness apply exactly the same statement. `guardPaid` puts `payment_status != 'confirmed'` in
+// the WHERE clause. "unpaid", "submitted" and "failed" must never undo a confirmed payment, and
+// "counter" (paid at the counter) must never overwrite one either: it would rewrite an online payment's
+// method, time and record as cash. Only "confirmed" itself stays unguarded.
 export function paymentStatusSets(paymentStatus, now) {
   if (paymentStatus === "counter") {
     return {
       sets: ["payment_status = ?", "payment_method = 'counter'", "paid_at = ?"],
       params: [paymentStatus, now],
-      guardPaid: false,
+      guardPaid: true,
     };
   }
   if (paymentStatus === "confirmed") {

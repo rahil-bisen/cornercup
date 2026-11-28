@@ -3537,7 +3537,10 @@ async function adminUpdateOrder(request, env, cafe, id) {
       if (String(row.payment_status || "") === "confirmed") {
         return json(
           {
-            error: "This order's payment is already confirmed, so it can't be marked unpaid or failed.",
+            error:
+              String(body.paymentStatus) === "counter"
+                ? "This order was already paid online, so it doesn't need paying at the counter."
+                : "This order's payment is already confirmed, so it can't be marked unpaid or failed.",
             code: "payment_already_confirmed",
           },
           409
