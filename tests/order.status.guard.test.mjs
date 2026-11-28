@@ -108,3 +108,27 @@ test("a client that sends no expected status still moves one step at a time", { 
     await clean(cafe);
   }
 });
+
+for (const mode of ["tables", "counter"]) {
+  test(`${mode}: a served order can't be cancelled, but one that isn't served yet can`, { skip }, async () => {
+    const { cafe, patch } = await setup(mode);
+    try {
+      for (const [status, from] of [["preparing", "new"], ["ready", "preparing"], ["served", "ready"]]) {
+        assert.equal((await patch({ status, expectedStatus: from })).status, 200);
+      }
+      const refused = await patch({ status: "cancelled", expectedStatus: "served" });
+      assert.equal(refused.status, 409);
+      assert.equal((await refused.json()).code, "served_not_cancellable");
+      assert.equal((await patch({ status: "cancelled" })).status, 409, "also without an expected status");
+
+      const other = await setup(mode);
+      try {
+        assert.equal((await other.patch({ status: "cancelled", expectedStatus: "new" })).status, 200, "new can be cancelled");
+      } finally {
+        await clean(other.cafe);
+      }
+    } finally {
+      await clean(cafe);
+    }
+  });
+}

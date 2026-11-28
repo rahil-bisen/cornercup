@@ -255,8 +255,6 @@ async function readImageBytes(request) {
 }
 const PAYMENT_STATUSES = ["unpaid", "submitted", "confirmed", "counter", "failed"];
 
-// Legitimate status flow: NEW → PREPARING → READY → SERVED (terminal). Cancellation is always
-// allowed, and re-sending the current status is a harmless no-op. Anything else is a skipped step.
 // Another staff member moved the ticket first. The board reloads and shows the order as it is now.
 function orderChangedResponse(currentStatus) {
   return json(
@@ -269,9 +267,13 @@ function orderChangedResponse(currentStatus) {
   );
 }
 
+// Legitimate status flow: NEW → PREPARING → READY → SERVED (terminal). Cancellation is allowed until
+// the order is served: once the guest has it, it is a record, not something to undo (the café's
+// decision, 2026-11-28). Re-sending the current status is a harmless no-op. Anything else is a skipped
+// step.
 function canTransitionStatus(from, to) {
   if (from === to) return true;
-  if (to === "cancelled") return true;
+  if (to === "cancelled") return from !== "served";
   if (from === "new" && to === "preparing") return true;
   if (from === "preparing" && to === "ready") return true;
   if (from === "ready" && to === "served") return true;
@@ -3480,6 +3482,12 @@ async function adminUpdateOrder(request, env, cafe, id) {
     // made against a picture that is no longer true.
     if (body.expectedStatus !== undefined && String(body.expectedStatus) !== currentStatus) {
       return orderChangedResponse(currentStatus);
+    }
+    if (currentStatus === "served" && status === "cancelled") {
+      return json(
+        { error: "This order has already been served, so it can't be cancelled.", code: "served_not_cancellable" },
+        409
+      );
     }
     if (!canTransitionStatus(currentStatus, status)) {
       return json({ error: "That status change isn't allowed." }, 409);
