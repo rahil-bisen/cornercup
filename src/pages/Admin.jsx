@@ -9,6 +9,8 @@ import { gatewayEnabled } from "../lib/payments.js";
 import { hasDailyNumber, orderLabel, orderMatchesTerm } from "../lib/orderNumber.js";
 import DietMark from "../components/DietMark.jsx";
 import { placeholderInitial } from "../lib/menuImages.js";
+import { useSessionCheck } from "../lib/sessionCheck.js";
+import ReconnectNotice from "../components/ReconnectNotice.jsx";
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -19,7 +21,6 @@ const LATE_MINUTES = 20;
 const BOARD_POLL_MS = 10 * 1000;
 
 export default function Admin() {
-  const [session, setSession] = useState("checking");
   // The board cannot read its HttpOnly cookie, so the server hands it a CSRF token that proves a
   // sign-out-everywhere request really came from this page and not from another site.
   const [csrfToken, setCsrfToken] = useState("");
@@ -29,41 +30,16 @@ export default function Admin() {
   // Empty until the config arrives: the header shows a loading bar instead of the generic "Café".
   const cafe = config ? cafeName(config) : "";
 
-  // The session is an HttpOnly cookie, so the page cannot see it — it has to ask the server once
-  // on load instead of reading a token out of storage.
+  // The session is an HttpOnly cookie, so the page cannot see it — it asks the server on load, then
+  // every ten minutes (sliding expiry: the status call renews the session row and reissues this
+  // browser's cookie, so a board left open through a long shift keeps working). Only a 401/403 signs
+  // the board out; a timeout, a 5xx or a dropped connection shows "Reconnecting…" and retries.
   useEffect(() => {
-    let alive = true;
     localStorage.removeItem("admin_token");
-    api("/api/admin/session")
-      .then((payload) => {
-        if (!alive) return;
-        setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
-        setSession("in");
-      })
-      .catch(() => {
-        if (alive) setSession("out");
-      });
-    return () => {
-      alive = false;
-    };
   }, []);
-
-  // Sliding expiry: the status call renews the session row and reissues this browser's cookie in the
-  // same response, so a board left open through a long shift keeps working. Ten minutes is frequent
-  // enough that the session never drifts near its twelve-hour limit while the screen is open.
-  useEffect(() => {
-    if (session !== "in") return undefined;
-    const timer = setInterval(async () => {
-      try {
-        const payload = await api("/api/admin/session");
-        setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
-      } catch {
-        // The session was revoked or expired: drop back to sign-in instead of polling a dead session.
-        setSession("out");
-      }
-    }, 10 * 60 * 1000);
-    return () => clearInterval(timer);
-  }, [session]);
+  const { session, setSession, reconnecting } = useSessionCheck("/api/admin/session", (payload) =>
+    setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "")
+  );
 
   // Ordinary sign-out ends this browser only: the server deletes this session's row, so a copied cookie
   // stops working here while every other device keeps its own session. Ending the other devices is a
@@ -122,7 +98,9 @@ export default function Admin() {
   if (session === "checking") {
     return (
       <main className="login-wrap">
-        <p className="muted small">Checking your session…</p>
+        <p className="muted small" role="status">
+          {reconnecting ? "Can't reach the server right now. Trying again…" : "Checking your session…"}
+        </p>
       </main>
     );
   }
@@ -131,7 +109,9 @@ export default function Admin() {
     return <AdminLogin onSignIn={startSession} ownerAuth={config && config.ownerAuth} />;
   }
   return (
-    <AdminShell
+    <>
+      {reconnecting && <ReconnectNotice />}
+      <AdminShell
       onSignOut={signOut}
       onSignOutEverywhere={signOutEverywhere}
       csrfToken={csrfToken}
@@ -143,6 +123,7 @@ export default function Admin() {
         setRevision((value) => value + 1);
       }}
     />
+    </>
   );
 }
 
