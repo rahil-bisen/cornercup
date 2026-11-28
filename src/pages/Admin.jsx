@@ -555,13 +555,20 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     beep();
   };
 
+  // The status the board is showing goes with the change, so the server refuses it (409) if another
+  // staff member moved the ticket first. Either way the board reloads to show the order as it is now.
   const setStatus = async (id, status) => {
     setBusy(id);
+    const shown = (orders || []).find((order) => order.id === id);
     try {
-      await call(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await call(`/api/admin/orders/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(shown ? { status, expectedStatus: shown.status } : { status }),
+      });
       await load();
     } catch (err) {
       setError(err.message);
+      if (err.code === "order_changed") await load();
     } finally {
       setBusy("");
     }

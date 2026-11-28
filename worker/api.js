@@ -257,6 +257,18 @@ const PAYMENT_STATUSES = ["unpaid", "submitted", "confirmed", "counter", "failed
 
 // Legitimate status flow: NEW → PREPARING → READY → SERVED (terminal). Cancellation is always
 // allowed, and re-sending the current status is a harmless no-op. Anything else is a skipped step.
+// Another staff member moved the ticket first. The board reloads and shows the order as it is now.
+function orderChangedResponse(currentStatus) {
+  return json(
+    {
+      error: "This order was just updated by someone else. The board has been refreshed — check it and try again.",
+      code: "order_changed",
+      status: currentStatus,
+    },
+    409
+  );
+}
+
 function canTransitionStatus(from, to) {
   if (from === to) return true;
   if (to === "cancelled") return true;
@@ -3446,10 +3458,16 @@ async function adminUpdateOrder(request, env, cafe, id) {
   const sets = [];
   const params = [];
   const now = new Date().toISOString();
+  // The status this change is made against. The UPDATE only applies while the ticket still has it, so
+  // two staff members pressing different buttons at once can never silently overwrite each other.
+  let expectedStatus = null;
 
   if (body.status !== undefined) {
     const status = String(body.status);
     if (!STATUSES.includes(status)) return json({ error: "Unknown order status." }, 400);
+    if (body.expectedStatus !== undefined && !STATUSES.includes(String(body.expectedStatus))) {
+      return json({ error: "Unknown order status." }, 400);
+    }
 
     // Guard the workflow: a status may only move one step at a time (or be cancelled). Fetching the
     // current row also gives a clean 404 for a missing order before any UPDATE runs.
@@ -3457,12 +3475,19 @@ async function adminUpdateOrder(request, env, cafe, id) {
       .bind(id, cafe.id)
       .first();
     if (!current) return json({ error: "Order not found." }, 404);
-    if (!canTransitionStatus(String(current.status || ""), status)) {
+    const currentStatus = String(current.status || "");
+    // The board says which status it was showing. If the ticket has moved on since, this request was
+    // made against a picture that is no longer true.
+    if (body.expectedStatus !== undefined && String(body.expectedStatus) !== currentStatus) {
+      return orderChangedResponse(currentStatus);
+    }
+    if (!canTransitionStatus(currentStatus, status)) {
       return json({ error: "That status change isn't allowed." }, 409);
     }
 
     sets.push("status = ?");
     params.push(status);
+    expectedStatus = currentStatus;
   }
 
   // A ticket that is already paid may not be marked unpaid, submitted or failed. The flag rides in
@@ -3488,8 +3513,19 @@ async function adminUpdateOrder(request, env, cafe, id) {
     sets,
     params,
     guardPaid,
+    expectedStatus,
   }).run();
   const changes = Number(result && result.meta && result.meta.changes) || 0;
+
+  if (changes !== 1 && expectedStatus) {
+    // Zero rows with a status guard: either the order is gone, or someone changed its status between
+    // this request's read and its write.
+    const row = await env.DB.prepare("SELECT status, payment_status FROM orders WHERE id = ? AND cafe_id = ?")
+      .bind(id, cafe.id)
+      .first();
+    if (!row) return json({ error: "Order not found." }, 404);
+    if (String(row.status || "") !== expectedStatus) return orderChangedResponse(String(row.status || ""));
+  }
 
   if (changes !== 1) {
     if (guardPaid) {

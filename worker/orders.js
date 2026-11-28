@@ -279,12 +279,18 @@ export function paymentStatusSets(paymentStatus, now) {
 // The staff order update as one statement. When the new payment status would un-pay a ticket, the
 // guard is part of the WHERE clause, so a payment confirmed between the request's read and this write
 // cannot be overwritten: zero changed rows means "already paid", never "try again".
-export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid }) {
+//
+// `expectedStatus`, when given, is the status this request saw. It rides in the WHERE clause too, so if
+// another staff member moved the ticket in between, nothing is written (zero rows) and the caller can
+// say so instead of silently overwriting their change.
+export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus }) {
   const guard = guardPaid ? " AND payment_status != 'confirmed'" : "";
-  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}`).bind(
+  const statusGuard = expectedStatus ? " AND status = ?" : "";
+  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}`).bind(
     ...params,
     orderId,
-    cafeId
+    cafeId,
+    ...(expectedStatus ? [expectedStatus] : [])
   );
 }
 
