@@ -1,39 +1,37 @@
-import { useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
-import { api } from "../lib/api.js";
+import { useEffect } from "react";
 
-// The bare domain keeps behaving like the original single-café site: it resolves the primary café
-// and hands the visitor to that café's own scan → menu → order flow. The operator console stays
-// separate at /operator, so nothing here exposes the other tenants.
+// The bare domain. One deployment serves many cafés, and a guest only ever reaches theirs through its
+// own QR code (/c/<café>/…). So this page doesn't look any café up, doesn't open one by default (the
+// oldest café may have no menu at all), and never lists them: it just tells a guest what to do.
 export default function DefaultCafe() {
-  const [slug, setSlug] = useState(null);
-  const [error, setError] = useState("");
-
   useEffect(() => {
-    let alive = true;
-    api("/api/cafe")
-      .then((payload) => {
-        if (alive) setSlug(payload.slug);
-      })
-      .catch((err) => {
-        if (alive) setError(err.message);
-      });
-    return () => {
-      alive = false;
-    };
+    document.title = "Corner Cup · Order from your table";
   }, []);
 
-  if (slug) return <Navigate to={`/c/${encodeURIComponent(slug)}`} replace />;
-
   return (
-    <main className="login-wrap">
-      {error ? (
-        <p className="muted small">
-          {error} <Link to="/operator">Open the operator console</Link>
-        </p>
-      ) : (
-        <p className="muted small">Opening the menu…</p>
-      )}
+    <main className="home-page">
+      <div className="home-card">
+        <span className="brand-mark" aria-hidden="true">
+          ☕
+        </span>
+        <h1>Corner Cup</h1>
+        <p className="home-lede">Order from your phone, straight to the kitchen.</p>
+        <div className="home-scan">
+          <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 16V8a2 2 0 0 1 2-2h8M32 6h8a2 2 0 0 1 2 2v8M42 32v8a2 2 0 0 1-2 2h-8M16 42H8a2 2 0 0 1-2-2v-8" />
+            <rect x="14" y="14" width="8" height="8" rx="1" />
+            <rect x="26" y="14" width="8" height="8" rx="1" />
+            <rect x="14" y="26" width="8" height="8" rx="1" />
+            <path d="M26 26h3v3M34 26v8h-8" />
+          </svg>
+          <p>
+            <strong>Scan the QR code at your café</strong>
+            <br />
+            It&apos;s on your table or at the counter, and opens that café&apos;s menu.
+          </p>
+        </div>
+        <p className="muted small">No app to install. If you can&apos;t find the code, ask a member of staff.</p>
+      </div>
     </main>
   );
 }
