@@ -1,0 +1,8 @@
+/* The Worker's own 404 page (worker/routes.js). A file rather than an inline <style>, because the
+   site's Content-Security-Policy only allows stylesheets from the site itself. */
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbf5ec;color:#241814;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;box-sizing:border-box}
+main{max-width:380px;text-align:center;background:#fffdfa;border:1px solid #e8dac8;border-radius:22px;padding:28px 22px}
+h1{font-family:Georgia,serif;margin:8px 0}
+p{color:#6f5c51;line-height:1.5;margin:8px 0 0}
+span{font-size:34px}

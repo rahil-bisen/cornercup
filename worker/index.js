@@ -1,6 +1,7 @@
 import { ensureDb } from "./db.js";
 import { handleApi } from "./api.js";
 import { json, withSecurityHeaders } from "./http.js";
+import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -31,6 +32,11 @@ export default {
       }
     }
 
-    return withSecurityHeaders(await env.ASSETS.fetch(request));
+    // A built file is served as itself. An app page is served the app's index.html (the asset binding
+    // falls back to it), so the browser can route it. Any other path is a real 404.
+    if (isStaticPath(url.pathname) || isAppPath(url.pathname)) {
+      return withSecurityHeaders(await env.ASSETS.fetch(request));
+    }
+    return withSecurityHeaders(notFoundResponse());
   },
 };
