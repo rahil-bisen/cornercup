@@ -421,7 +421,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [arrived, setArrived] = useState([]);
-  const [sound, setSound] = useState(() => localStorage.getItem("board_sound") === "on");
+  // On unless the owner switched it off: a new order the kitchen doesn't hear is a guest left waiting.
+  const [sound, setSound] = useState(() => localStorage.getItem("board_sound") !== "off");
+  // True when the browser is holding audio until someone touches the page (autoplay rules). The board
+  // then asks for one tap instead of failing silently.
+  const [soundBlocked, setSoundBlocked] = useState(false);
   const seen = useRef(null);
   const audio = useRef(null);
   const soundRef = useRef(sound);
@@ -430,15 +434,26 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   const counterOnlyRef = useRef(counterOnly);
   counterOnlyRef.current = counterOnly;
 
-  // Two rising notes, built on the fly so the board ships no audio file. A blocked AudioContext
-  // is not worth an error: the visual alert still lands.
+  // The board's one AudioContext, created on demand. Browsers start it "suspended" until the page has
+  // been touched; that state is what the "Tap to enable sound" prompt reports.
+  const audioContext = useCallback(() => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    audio.current = audio.current || new AudioCtx();
+    return audio.current;
+  }, []);
+
+  // Two rising notes, built on the fly so the board ships no audio file. If the browser is still
+  // holding audio, the board says so (the visual alert lands either way).
   const beep = useCallback(() => {
     if (!soundRef.current) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      audio.current = audio.current || new AudioCtx();
-      const ctx = audio.current;
+      const ctx = audioContext();
+      if (!ctx) return;
+      if (ctx.state === "suspended") {
+        setSoundBlocked(true);
+        return;
+      }
       const note = (start, frequency) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -456,7 +471,46 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     } catch {
       /* no sound, no problem */
     }
-  }, []);
+  }, [audioContext]);
+
+  // With sound on, find out straight away whether the browser will let it play, rather than at the
+  // first order. Any tap anywhere on the page unlocks it; the banner's button is the obvious one.
+  const unlockSound = useCallback(async () => {
+    const ctx = audioContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === "suspended") await ctx.resume();
+    } catch {
+      /* still blocked */
+    }
+    const unlocked = ctx.state !== "suspended";
+    setSoundBlocked(!unlocked);
+    return unlocked;
+  }, [audioContext]);
+
+  useEffect(() => {
+    if (!sound) {
+      setSoundBlocked(false);
+      return undefined;
+    }
+    let ctx = null;
+    try {
+      ctx = audioContext();
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) return undefined;
+    setSoundBlocked(ctx.state === "suspended");
+    const onFirstTouch = () => {
+      unlockSound();
+    };
+    window.addEventListener("pointerdown", onFirstTouch, { once: true });
+    window.addEventListener("keydown", onFirstTouch, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstTouch);
+      window.removeEventListener("keydown", onFirstTouch);
+    };
+  }, [sound, audioContext, unlockSound]);
 
   const load = useCallback(async () => {
     try {
@@ -487,33 +541,18 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     }
   }, [call, beep]);
 
-  // Polling stops while the screen is hidden (a background tab, a phone in a pocket) and refreshes
-  // immediately when it comes back, so a forgotten tab costs nothing and returning staff never wait
-  // for the next tick.
+  // The board keeps checking for orders while it is hidden (a background tab, a tablet whose screen
+  // went dark): that is exactly when the new-order sound and the "(3) Orders" tab title matter. Browsers
+  // may slow a hidden tab's timer, so coming back to the screen also refreshes at once.
   useEffect(() => {
     load();
-    let timer = null;
-    const start = () => {
-      if (timer === null) timer = setInterval(load, BOARD_POLL_MS);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
+    const timer = setInterval(load, BOARD_POLL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        load();
-        start();
-      } else {
-        stop();
-      }
+      if (document.visibilityState === "visible") load();
     };
-    if (document.visibilityState === "visible") start();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      stop();
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [load]);
@@ -538,21 +577,18 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     };
   }, [openNow, cafe]);
 
-  const toggleSound = () => {
+  const toggleSound = async () => {
     const next = !sound;
     setSound(next);
+    soundRef.current = next;
     localStorage.setItem("board_sound", next ? "on" : "off");
     if (!next) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        audio.current = audio.current || new AudioCtx();
-        audio.current.resume().catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
-    beep();
+    // The toggle is itself a tap, so this is the moment the browser allows audio to start.
+    if (await unlockSound()) beep();
+  };
+
+  const enableBlockedSound = async () => {
+    if (await unlockSound()) beep();
   };
 
   // The status the board is showing goes with the change, so the server refuses it (409) if another
@@ -694,6 +730,15 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
           {sound ? "🔔 Sound on" : "🔕 Sound off"}
         </button>
       </div>
+
+      {sound && soundBlocked && (
+        <div className="sound-blocked" role="status">
+          <span>🔇 Your browser is holding the new-order sound until you tap the screen.</span>
+          <button type="button" className="btn primary small-btn" onClick={enableBlockedSound}>
+            Tap to enable sound
+          </button>
+        </div>
+      )}
 
       {!counterOnly && (
       <div className="owner-tabs" role="tablist" aria-label="Filter orders by payment">

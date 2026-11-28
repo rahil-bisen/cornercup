@@ -3301,3 +3301,21 @@ summary:focus-visible,
   font-weight: 600;
   text-align: center;
 }
+
+/* ============================================ owner board: sound held by the browser */
+
+.sound-blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fdf1d8;
+  border: 1px solid #ecd7a6;
+  color: #5c4310;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
