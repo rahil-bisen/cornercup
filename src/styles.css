@@ -3375,3 +3375,14 @@ summary:focus-visible,
 .home-scan svg {
   flex: none;
 }
+
+.setup-warning {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fdf1d8;
+  border: 1px solid #ecd7a6;
+  color: #5c4310;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}

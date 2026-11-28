@@ -926,8 +926,24 @@ function offsetLabel(minutes) {
   return `Current (UTC${sign}${hours}${rest ? `:${String(rest).padStart(2, "0")}` : ""})`;
 }
 
+// Which contact details the guest pages (About, Contact and the policies) are missing, by the saved
+// settings. Those pages leave a missing detail out rather than show a placeholder, so the owner is told
+// here instead.
+export function missingContactDetails(settings) {
+  if (!settings) return [];
+  return [
+    ["address", settings.contactAddress],
+    ["phone number", settings.contactPhone],
+    ["email address", settings.contactEmail],
+  ]
+    .filter(([, value]) => !String(value || "").trim())
+    .map(([label]) => label);
+}
+
 function SettingsTab({ call, onSaved }) {
   const [form, setForm] = useState(null);
+  // The settings as last saved, so the missing-details warning describes what guests see now.
+  const [savedSettings, setSavedSettings] = useState(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -936,7 +952,9 @@ function SettingsTab({ call, onSaved }) {
     let alive = true;
     call("/api/admin/settings")
       .then((payload) => {
-        if (alive) setForm({ ...payload.settings, password: "", currentPassword: "" });
+        if (!alive) return;
+        setForm({ ...payload.settings, password: "", currentPassword: "" });
+        setSavedSettings(payload.settings);
       })
       .catch((err) => {
         if (alive) setError(err.message);
@@ -974,6 +992,7 @@ function SettingsTab({ call, onSaved }) {
         }),
       });
       setForm({ ...payload.settings, password: "", currentPassword: "" });
+      setSavedSettings(payload.settings);
       setSaved(true);
       if (onSaved) await onSaved();
     } catch (err) {
@@ -996,6 +1015,14 @@ function SettingsTab({ call, onSaved }) {
         <h1>Café setup</h1>
         <p className="muted small">One outlet, configured without touching code</p>
       </div>
+
+      {missingContactDetails(savedSettings).length > 0 && (
+        <p className="setup-warning" role="status">
+          <strong>Your guest pages have no {joinWords(missingContactDetails(savedSettings))} yet.</strong> About, Contact and
+          the policy pages leave them out until you add them below. Payment providers check these pages for
+          real contact details.
+        </p>
+      )}
 
       <form className="add-form" onSubmit={save}>
         <div className="add-grid">
@@ -2257,4 +2284,10 @@ function SecurityTab({ call, onSignOut }) {
       </p>
     </section>
   );
+}
+
+// "address, phone number and email address"
+function joinWords(words) {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

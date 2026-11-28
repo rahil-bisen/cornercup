@@ -5,29 +5,46 @@ import { isCafeNotFound, useCafeTitle, useSiteConfigState } from "../lib/config.
 import CafeNotFound from "../components/CafeNotFound.jsx";
 import { gatewayEnabled } from "../lib/payments.js";
 
-// Contact details come from the staff panel (Café setup). The placeholders stay visible on purpose
-// until the owner fills them in: Razorpay's website review looks for real details on exactly these
-// pages, and a blank line would hide the omission.
+// Contact details come from the staff panel (Café setup). A detail the owner hasn't given is left out
+// of the page, never shown as "[Address]" or "[Phone]" to a guest. The owner is told instead: Café
+// setup lists what is missing, because Razorpay's website review looks for real details on exactly
+// these pages.
 function businessDetails(config) {
   const cafe = (config && config.cafe) || {};
   return {
-    name: String(cafe.name || "").trim() || "[Business Name]",
-    address: String(cafe.address || "").trim() || "[Address]",
-    phone: String(cafe.phone || "").trim() || "[Phone]",
-    email: String(cafe.email || "").trim() || "[Email]",
+    // Only the name ever has a stand-in, and it reads as words, not as a template slot.
+    name: String(cafe.name || "").trim() || "This café",
+    address: String(cafe.address || "").trim(),
+    phone: String(cafe.phone || "").trim(),
+    email: String(cafe.email || "").trim(),
   };
+}
+
+// "Call 98765 43210 or write to hello@…", built only from the details the café has actually given.
+// With neither, a guest is pointed to the staff in person instead of to a blank.
+function reachUs({ phone, email }, { lead = "Call", writeLead = "write to" } = {}) {
+  if (phone && email) return `${lead} ${phone} or ${writeLead} ${email}`;
+  if (phone) return `${lead} ${phone}`;
+  if (email) return `${writeLead.charAt(0).toUpperCase()}${writeLead.slice(1)} ${email}`;
+  return "Ask our staff in the café";
+}
+
+// Name, address, phone and email joined with " · ", leaving out whatever is missing.
+function contactParts(details) {
+  return [details.name, details.address, details.phone, details.email].filter(Boolean).join(" · ");
 }
 
 // `online` is true only when this café has a live payment gateway. Without one, money is taken in
 // person, so these pages must not describe a gateway the guest will never see.
-function pagesFor({ name, address, phone, email }, online) {
+function pagesFor(details, online) {
+  const { name, address, phone, email } = details;
   return {
     about: {
       title: "About us",
       body: (
         <>
           <p>
-            {name} is a café at {address}.{" "}
+            {address ? `${name} is a café at ${address}.` : `${name} is a café.`}{" "}
             {online
               ? "Order straight from your phone and pay without waiting for someone to take your order."
               : "Order straight from your phone without waiting for someone to take your order, then pay at the counter."}
@@ -37,7 +54,7 @@ function pagesFor({ name, address, phone, email }, online) {
             and mark anything that has sold out the moment it runs out.
           </p>
           <p>
-            Questions before you visit? Call {phone} or write to {email}.
+            Questions before you visit? {reachUs(details)}.
           </p>
         </>
       ),
@@ -51,16 +68,23 @@ function pagesFor({ name, address, phone, email }, online) {
             <li>
               <strong>Business:</strong> {name}
             </li>
-            <li>
-              <strong>Address:</strong> {address}
-            </li>
-            <li>
-              <strong>Phone:</strong> {phone}
-            </li>
-            <li>
-              <strong>Email:</strong> {email}
-            </li>
+            {address && (
+              <li>
+                <strong>Address:</strong> {address}
+              </li>
+            )}
+            {phone && (
+              <li>
+                <strong>Phone:</strong> {phone}
+              </li>
+            )}
+            {email && (
+              <li>
+                <strong>Email:</strong> {email}
+              </li>
+            )}
           </ul>
+          {!address && !phone && !email && <p>Please speak to our staff in the café.</p>}
           <p className="muted small">
             For anything about a specific order, quote the order number shown on your receipt — it
             makes it much faster to find.
@@ -129,7 +153,7 @@ function pagesFor({ name, address, phone, email }, online) {
           </p>
           <h2>Contact</h2>
           <p>
-            {name}, {address} · {phone} · {email}
+            {contactParts(details)}
           </p>
         </>
       ),
@@ -168,8 +192,8 @@ function pagesFor({ name, address, phone, email }, online) {
           </p>
           <h2>Your choices</h2>
           <p>
-            Write to {email} to ask what we hold about an order, or to have it deleted where we are not
-            required to keep it.
+            {reachUs(details, { lead: "Call", writeLead: "write to" })} to ask what we hold about an order, or
+            to have it deleted where we are not required to keep it.
           </p>
         </>
       ),
@@ -209,8 +233,8 @@ function pagesFor({ name, address, phone, email }, online) {
           </p>
           <h2>Requesting a refund</h2>
           <p>
-            Call {phone} or email {email} with your order number{online ? " and the payment reference" : ""}. {name},{" "}
-            {address}.
+            {reachUs(details, { lead: "Call", writeLead: "email" })} with your order number
+            {online ? " and the payment reference" : ""}. {address ? `${name}, ${address}.` : `${name}.`}
           </p>
         </>
       ),
@@ -233,9 +257,9 @@ export default function Legal({ page: fixedPage }) {
   // A policy page for a café that does not exist would only be placeholders for nobody.
   if (isCafeNotFound(error)) return <CafeNotFound />;
 
-  // While the café's details are on their way, the "[Business Name]" placeholders would flash before
-  // the real name, and the payment wording could flip. If the config fails to load, the page still
-  // renders with the placeholders, so a policy page is never stuck on a spinner.
+  // While the café's details are on their way, the page would flash "This café" before the real name,
+  // and the payment wording could flip. If the config fails to load, the page still renders (without
+  // contact details), so a policy page is never stuck on a spinner.
   if (!config && !error) {
     return (
       <main className="legal-page" aria-busy="true">
@@ -251,9 +275,7 @@ export default function Legal({ page: fixedPage }) {
         ← Back to the menu
       </Link>
       <h1>{content.title}</h1>
-      <p className="muted small">
-        {details.name} · {details.address}
-      </p>
+      <p className="muted small">{[details.name, details.address].filter(Boolean).join(" · ")}</p>
       <div className="legal-body">{content.body}</div>
       <SiteFooter />
     </main>
