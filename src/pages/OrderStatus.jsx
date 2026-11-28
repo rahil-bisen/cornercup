@@ -95,9 +95,12 @@ export default function OrderStatus() {
     return payload.order;
   }, [orderId, trackToken]);
 
+  // A served or cancelled order will not change again, so there is nothing left to poll for.
+  const finished = Boolean(order) && (order.status === "served" || order.status === "cancelled");
+
   useEffect(() => {
     let cancelled = false;
-    if (!trackToken) return undefined;
+    if (!trackToken || finished) return undefined;
 
     const run = () => {
       fetchOrder()
@@ -138,7 +141,7 @@ export default function OrderStatus() {
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [fetchOrder, trackToken]);
+  }, [fetchOrder, trackToken, finished]);
 
   const refresh = () => {
     fetchOrder()
@@ -308,9 +311,11 @@ export default function OrderStatus() {
         <Link className="btn ghost" to={menuPath(order)}>
           Add something else
         </Link>
-        <span className="live-note">
-          <span className="live-dot" aria-hidden="true" /> Updating live
-        </span>
+        {!finished && (
+          <span className="live-note">
+            <span className="live-dot" aria-hidden="true" /> Updating live
+          </span>
+        )}
       </div>
     </main>
   );
