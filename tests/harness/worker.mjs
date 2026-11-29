@@ -1282,7 +1282,13 @@ export default {
           headers,
           body: body.body === undefined || body.body === null ? undefined : JSON.stringify(body.body),
         });
-        const response = await handleApi(request2, { ...env, RAZORPAY_KEY_ID: "rzp_test_harness", RAZORPAY_KEY_SECRET: "harness-razorpay-secret" }, target, {
+        const response = await handleApi(request2, {
+          ...env,
+          RAZORPAY_KEY_ID: "rzp_test_harness",
+          RAZORPAY_KEY_SECRET: "harness-razorpay-secret",
+          RAZORPAY_WEBHOOK_SECRET: "harness-webhook-secret",
+          ...(body.env || {}),
+        }, target, {
           waitUntil() {},
         });
         return json({ status: response.status, body: await response.json().catch(() => null), gateway: calls });
