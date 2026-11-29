@@ -263,6 +263,8 @@ export function abandonClaimStatement(env, { cafeId, key, fingerprint, now }) {
 // "counter" (paid at the counter) must never overwrite one either: it would rewrite an online payment's
 // method, time and record as cash. Only "confirmed" itself stays unguarded.
 export function paymentStatusSets(paymentStatus, now) {
+  // "Payment received" at the counter must never overwrite a payment confirmed online: it would rewrite
+  // the online payment's method, time and record as cash.
   if (paymentStatus === "counter") {
     return {
       sets: ["payment_status = ?", "payment_method = 'counter'", "paid_at = ?"],
@@ -294,12 +296,14 @@ export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, 
   );
 }
 
-// The guest's pay-at-counter choice, as one guarded statement. `payment_status != 'confirmed'` is
-// evaluated inside the write, not by a read before it, so a payment the gateway or staff confirmed
-// concurrently is never replaced. Zero changed rows is therefore "already paid", never "retry".
+// The guest's pay-at-counter choice, as one guarded statement. It only changes how the bill will be
+// paid: the order stays unpaid until staff press "Payment received" (payment_status 'counter' with
+// paid_at), so a promise to pay is never counted as cash collected. The status guard is evaluated
+// inside the write, so a payment the gateway or staff confirmed concurrently is never replaced. Zero
+// changed rows therefore means "already settled", never "retry".
 export function counterPaymentStatement(env, { cafeId, orderId, now }) {
   return env.DB.prepare(
-    "UPDATE orders SET payment_method = 'counter', payment_status = 'counter', updated_at = ? " +
-      "WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed'"
+    "UPDATE orders SET payment_method = 'counter', payment_status = 'unpaid', updated_at = ? " +
+      "WHERE id = ? AND cafe_id = ? AND payment_status IN ('unpaid', 'submitted', 'failed')"
   ).bind(now, orderId, cafeId);
 }

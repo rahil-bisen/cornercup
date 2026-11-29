@@ -255,6 +255,11 @@ async function readImageBytes(request) {
 }
 const PAYMENT_STATUSES = ["unpaid", "submitted", "confirmed", "counter", "failed"];
 
+// Money actually taken. Staff "Payment received" stores 'counter' with paid_at; older rows where a
+// guest only chose the counter also say 'counter' but have no paid_at, and are still owed.
+const CASH_TAKEN_SQL = "(payment_status = 'counter' AND paid_at IS NOT NULL)";
+const PAID_SQL = `(payment_status = 'confirmed' OR ${CASH_TAKEN_SQL})`;
+
 // Another staff member moved the ticket first. The board reloads and shows the order as it is now.
 function orderChangedResponse(currentStatus) {
   return json(
@@ -1693,9 +1698,13 @@ async function submitPayment(request, env, cafe, id) {
   }).run();
 
   if (Number(written && written.meta && written.meta.changes) !== 1) {
-    return json({ ok: true, paymentStatus: "confirmed" });
+    // Already settled (paid online, or staff took the cash): say which, and change nothing.
+    const row = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
+      .bind(id, cafe.id)
+      .first();
+    return json({ ok: true, paymentStatus: row ? row.payment_status : "confirmed" });
   }
-  return json({ ok: true, paymentStatus: "counter" });
+  return json({ ok: true, paymentStatus: "unpaid", paymentMethod: "counter" });
 }
 
 // The payment payload Checkout needs. Amount and currency come from the stored order and a
@@ -3398,11 +3407,11 @@ async function adminOrders(env, cafe) {
   const day = await env.DB.prepare(
     `SELECT
        COUNT(*) AS orders,
-       COALESCE(SUM(CASE WHEN payment_status IN ('confirmed', 'counter') THEN total_cents ELSE 0 END), 0) AS collected_cents,
-       COALESCE(SUM(CASE WHEN payment_status IN ('confirmed', 'counter') THEN 1 ELSE 0 END), 0) AS settled_orders,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN total_cents ELSE 0 END), 0) AS collected_cents,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN 1 ELSE 0 END), 0) AS settled_orders,
        COALESCE(SUM(CASE WHEN payment_status = 'confirmed' THEN total_cents ELSE 0 END), 0) AS online_cents,
-       COALESCE(SUM(CASE WHEN payment_status = 'counter' THEN total_cents ELSE 0 END), 0) AS counter_cents,
-       COALESCE(SUM(CASE WHEN payment_status IN ('unpaid', 'submitted', 'failed') AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS pending_cents
+       COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} THEN total_cents ELSE 0 END), 0) AS counter_cents,
+       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS pending_cents
      FROM orders WHERE cafe_id = ? AND created_at >= ?`
   )
     .bind(cafe.id, dayStart)
@@ -3498,7 +3507,7 @@ async function adminUpdateOrder(request, env, cafe, id) {
     expectedStatus = currentStatus;
   }
 
-  // A ticket that is already paid may not be marked unpaid, submitted or failed. The flag rides in
+  // A ticket already paid online may not be marked unpaid, submitted, failed or paid at the counter. The flag rides in
   // the statement's WHERE clause below, so the rule holds even if a confirmation lands in between.
   let guardPaid = false;
   if (body.paymentStatus !== undefined) {

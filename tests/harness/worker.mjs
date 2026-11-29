@@ -920,6 +920,15 @@ export default {
       });
     }
 
+    // Test-only: the row an older build wrote when a guest chose the counter ('counter' with no paid_at),
+    // so the daily totals can be shown to treat it as still owed.
+    if (url.pathname === "/legacy-counter-choice") {
+      await env.DB.prepare("UPDATE orders SET payment_status = 'counter', payment_method = 'counter', paid_at = NULL WHERE id = ? AND cafe_id = ?")
+        .bind(String(body.orderId || ""), Number(body.cafeId))
+        .run();
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/order-raw") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND cafe_id = ?")
         .bind(String(body.orderId || ""), Number(body.cafeId))

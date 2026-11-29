@@ -412,6 +412,10 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 // counterOnly: the café takes no online payment, so every order arrives unpaid and is paid at the counter
 // later. Such a board shows and announces every order; the paid-first split only makes sense with a
 // gateway, where an unpaid ticket means the guest has not paid yet and the kitchen should wait.
+// Paid online, or staff pressed "Payment received" (which stamps paidAt). A guest who only chose to pay
+// at the counter still owes the bill.
+const settled = (order) => order.paymentStatus === "confirmed" || (order.paymentStatus === "counter" && Boolean(order.paidAt));
+
 function OrdersTab({ call, cafe, counterOnly = false }) {
   const [orders, setOrders] = useState(null);
   const [stats, setStats] = useState(null);
@@ -526,9 +530,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
         const fresh = next.filter(
           (order) =>
             !seen.current.has(order.id) &&
-            (counterOnlyRef.current ||
-              order.paymentStatus === "confirmed" ||
-              order.paymentStatus === "counter")
+            (counterOnlyRef.current || settled(order) || order.paymentMethod === "counter")
         );
         if (fresh.length) {
           setArrived(fresh.map((order) => order.id));
@@ -648,7 +650,6 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   }
 
   // This is the owner's money screen: paid orders first, everything unsettled behind the second tab.
-  const settled = (order) => order.paymentStatus === "confirmed" || order.paymentStatus === "counter";
   const byPayment = counterOnly
     ? orders
     : view === "paid"
@@ -824,7 +825,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           Confirm payment
                         </button>
                       )}
-                      {(order.paymentStatus === "unpaid" || order.paymentStatus === "failed") && (
+                      {!settled(order) && order.paymentStatus !== "submitted" && (
                         <button
                           type="button"
                           className="btn ghost small-btn"
@@ -896,7 +897,8 @@ function PaymentChip({ order }) {
     counter: ["Paid at counter", "counter"],
     failed: ["Payment failed", "unpaid"],
   };
-  const [label, tone] = labels[order.paymentStatus] || labels.unpaid;
+  const owedAtCounter = !settled(order) && order.paymentMethod === "counter" && order.paymentStatus !== "failed";
+  const [label, tone] = owedAtCounter ? ["Pay at counter", "unpaid"] : labels[order.paymentStatus] || labels.unpaid;
 
   return (
     <span className={`pay-chip ${tone}`}>
