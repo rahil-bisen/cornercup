@@ -1060,7 +1060,20 @@ async function getTables(env, cafe) {
 }
 
 function razorpayConfigured(env) {
-  return Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return false;
+  // Staging sets RAZORPAY_TEST_KEYS_ONLY: a live key there is refused and Razorpay stays off. The key is
+  // never logged, only that it was refused.
+  if (env.RAZORPAY_TEST_KEYS_ONLY === "true" && !razorpayTestMode(env)) {
+    if (!warnedLiveKey) console.warn("Razorpay is off: this deployment accepts only rzp_test_ keys");
+    warnedLiveKey = true;
+    return false;
+  }
+  return true;
+}
+let warnedLiveKey = false;
+
+function razorpayTestMode(env) {
+  return String(env.RAZORPAY_KEY_ID || "").startsWith("rzp_test_");
 }
 
 // This deployment sells the Razorpay version and nothing else. The direct-UPI board lives in a
@@ -1096,6 +1109,8 @@ function getConfig(env, cafe) {
       provider,
       gateway: provider === "razorpay",
       keyId: provider === "razorpay" ? env.RAZORPAY_KEY_ID : null,
+      // Test keys: checkout and the board say "TEST MODE: no real money".
+      testMode: provider === "razorpay" && razorpayTestMode(env),
     },
   });
 }

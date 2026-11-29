@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { money } from "../lib/money.js";
+import TestModeNotice from "./TestModeNotice.jsx";
 
 // The sheet is mounted only while it is open, so its focus work belongs in a component that exists for
 // exactly that lifetime: moving focus in on open and returning it to whatever opened the sheet (the cart
@@ -26,6 +27,8 @@ function OpenCartSheet({
   // True only when this café reports a live payment gateway, so the copy never promises an online
   // checkout that the deployment cannot take.
   payOnline = false,
+  // Razorpay test keys: say so before the guest pays.
+  testMode = false,
   // True when the server has said it cannot accept orders, so the guest learns it before sending.
   orderingClosed = false,
   orderingClosedMessage = "",
@@ -221,6 +224,7 @@ function OpenCartSheet({
                 : "Pay at the counter when you collect — card, cash or UPI."}
             </p>
           )}
+          {payOnline && testMode && <TestModeNotice />}
           <div className="sheet-total">
             <span className="muted">Total</span>
             <strong>{money(total)}</strong>

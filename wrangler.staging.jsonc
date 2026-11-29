@@ -26,7 +26,9 @@
   "vars": {
     "CAFE_NAME": "Corner Cup Staging",
     "SERVICE_MODE": "counter",
-    "CAFE_TZ_OFFSET_MIN": "330"
+    "CAFE_TZ_OFFSET_MIN": "330",
+    // Staging takes Razorpay test keys only: a key that doesn't start with rzp_test_ keeps payments off.
+    "RAZORPAY_TEST_KEYS_ONLY": "true"
   },
   "observability": {
     "enabled": true

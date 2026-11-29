@@ -100,3 +100,11 @@ test("no accidental fallback: neither a counter café nor an unknown café ever 
   // rather than passing both by accident.
   assert.equal(checkoutPaymentMethod(counterCafeWithGateway), PAYMENT_RAZORPAY);
 });
+
+test("TEST MODE shows only for a live gateway that reports test keys", async () => {
+  const { paymentTestMode } = await import("../src/lib/payments.js");
+  assert.equal(paymentTestMode({ payments: { ...liveGateway, testMode: true } }), true);
+  assert.equal(paymentTestMode({ payments: { ...liveGateway, testMode: false } }), false, "live keys");
+  assert.equal(paymentTestMode({ payments: { ...noGateway, testMode: true } }), false, "no gateway, no notice");
+  assert.equal(paymentTestMode(null), false);
+});

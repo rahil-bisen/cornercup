@@ -8,7 +8,7 @@ import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { filterMenu, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
-import { checkoutPaymentMethod, gatewayEnabled } from "../lib/payments.js";
+import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
 import CartSheet from "../components/CartSheet.jsx";
 import {
   abandonPendingCheckout,
@@ -750,6 +750,7 @@ export default function Menu() {
         placing={placing}
         error={placeError}
         payOnline={payOnline}
+        testMode={paymentTestMode(config)}
         orderingClosed={orderingClosed}
         orderingClosedMessage={ORDERING_CLOSED_MESSAGE}
         tableLabel={counterService ? "Pickup order" : data && data.table ? data.table.label : `Table ${activeTable}`}

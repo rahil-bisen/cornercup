@@ -1710,6 +1710,21 @@ button {
 
 /* ------------------------------------------------------------------ UPI pay */
 
+.test-mode-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed #b7791f;
+  background: #fff6db;
+  color: #6b4400;
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.admin > .test-mode-notice {
+  margin: 10px 16px 0;
+}
+
 .pay-card {
   background: var(--white);
   border: 1px solid var(--line);

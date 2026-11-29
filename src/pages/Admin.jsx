@@ -5,7 +5,8 @@ import { api, cafePath, cafeSlug } from "../lib/api.js";
 import { cafeName, isCafeNotFound, refreshSiteConfig, useSiteConfigState } from "../lib/config.js";
 import CafeNotFound from "../components/CafeNotFound.jsx";
 import { clockTime, money, timeAgo } from "../lib/money.js";
-import { gatewayEnabled } from "../lib/payments.js";
+import { gatewayEnabled, paymentTestMode } from "../lib/payments.js";
+import TestModeNotice from "../components/TestModeNotice.jsx";
 import { hasDailyNumber, orderLabel, orderMatchesTerm } from "../lib/orderNumber.js";
 import DietMark from "../components/DietMark.jsx";
 import { placeholderInitial } from "../lib/menuImages.js";
@@ -381,6 +382,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
           </button>
         </div>
       </header>
+      {paymentTestMode({ payments }) && <TestModeNotice />}
 
       <nav className="admin-tabs" aria-label="Staff sections">
         {tabs.map(([key, label]) => (

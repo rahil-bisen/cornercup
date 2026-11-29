@@ -218,3 +218,36 @@ test("after staff took cash at the counter, a late online payment or failure lea
     await clean(ctx.cafe);
   }
 });
+
+const config = async (cafe, env) =>
+  (await probe({ path: `/api/cafes/${cafe.slug}/config`, method: "GET", env })).body.payments;
+
+test("test keys are reported as test mode; live keys are not", async () => {
+  const cafe = await seed();
+  try {
+    const test = await config(cafe, {});
+    assert.equal(test.gateway, true);
+    assert.equal(test.testMode, true, "rzp_test_ keys: checkout and board say TEST MODE");
+
+    const live = await config(cafe, { RAZORPAY_KEY_ID: "rzp_live_example" });
+    assert.equal(live.gateway, true);
+    assert.equal(live.testMode, false);
+  } finally {
+    await clean(cafe);
+  }
+});
+
+test("a deployment that takes test keys only keeps Razorpay off for any other key", async () => {
+  const cafe = await seed();
+  try {
+    const refused = await config(cafe, { RAZORPAY_KEY_ID: "rzp_live_example", RAZORPAY_TEST_KEYS_ONLY: "true" });
+    assert.equal(refused.gateway, false, "a live key on staging switches payments off");
+    assert.equal(refused.keyId, null, "and the key is not published");
+
+    const allowed = await config(cafe, { RAZORPAY_TEST_KEYS_ONLY: "true" });
+    assert.equal(allowed.gateway, true);
+    assert.equal(allowed.testMode, true);
+  } finally {
+    await clean(cafe);
+  }
+});
