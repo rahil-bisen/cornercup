@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api.js";
+import { useSessionCheck } from "../lib/sessionCheck.js";
+import ReconnectNotice from "../components/ReconnectNotice.jsx";
 
 // The console behind OPERATOR_PASSWORD. It is the only screen that sees every tenant at once, so it
 // never trusts the café slug in the address bar: the server checks the operator session itself.
 export default function Operator() {
-  const [session, setSession] = useState("checking");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,21 +18,11 @@ export default function Operator() {
     document.title = "Operator console";
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    api("/api/operator/session")
-      .then((payload) => {
-        if (!alive) return;
-        setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
-        setSession("in");
-      })
-      .catch(() => {
-        if (alive) setSession("out");
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // Asked on load and every ten minutes. Only a 401/403 signs the console out; a timeout, a 5xx or a
+  // dropped connection shows "Reconnecting…" and retries.
+  const { session, setSession, reconnecting } = useSessionCheck("/api/operator/session", (payload) =>
+    setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "")
+  );
 
   const signIn = async (event) => {
     event.preventDefault();
@@ -76,7 +67,9 @@ export default function Operator() {
   if (session === "checking") {
     return (
       <main className="login-wrap">
-        <p className="muted small">Checking your session…</p>
+        <p className="muted small" role="status">
+          {reconnecting ? "Can't reach the server right now. Trying again…" : "Checking your session…"}
+        </p>
       </main>
     );
   }
@@ -114,7 +107,12 @@ export default function Operator() {
     );
   }
 
-  return <OperatorShell onSignOut={signOut} onSignOutEverywhere={signOutEverywhere} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />;
+  return (
+    <>
+      {reconnecting && <ReconnectNotice />}
+      <OperatorShell onSignOut={signOut} onSignOutEverywhere={signOutEverywhere} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+    </>
+  );
 }
 
 function OperatorShell({ onSignOut, onSignOutEverywhere, csrfToken, onCsrfToken }) {

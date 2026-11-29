@@ -258,16 +258,16 @@ export function abandonClaimStatement(env, { cafeId, key, fingerprint, now }) {
 }
 
 // A staff payment-status change, split into the SET fragments it always uses so the handler and the
-// test harness apply exactly the same statement. `guardPaid` is true for the values that assert the
-// ticket is not paid: "unpaid", "submitted" and "failed" must never undo a confirmed payment.
-// "counter" and "confirmed" both mean money was taken, so they stay unguarded — correcting the rail is
-// not a downgrade.
+// test harness apply exactly the same statement. `guardPaid` puts `payment_status != 'confirmed'` in
+// the WHERE clause. "unpaid", "submitted" and "failed" must never undo a confirmed payment, and
+// "counter" (paid at the counter) must never overwrite one either: it would rewrite an online payment's
+// method, time and record as cash. Only "confirmed" itself stays unguarded.
 export function paymentStatusSets(paymentStatus, now) {
   if (paymentStatus === "counter") {
     return {
       sets: ["payment_status = ?", "payment_method = 'counter'", "paid_at = ?"],
       params: [paymentStatus, now],
-      guardPaid: false,
+      guardPaid: true,
     };
   }
   if (paymentStatus === "confirmed") {
@@ -279,12 +279,18 @@ export function paymentStatusSets(paymentStatus, now) {
 // The staff order update as one statement. When the new payment status would un-pay a ticket, the
 // guard is part of the WHERE clause, so a payment confirmed between the request's read and this write
 // cannot be overwritten: zero changed rows means "already paid", never "try again".
-export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid }) {
+//
+// `expectedStatus`, when given, is the status this request saw. It rides in the WHERE clause too, so if
+// another staff member moved the ticket in between, nothing is written (zero rows) and the caller can
+// say so instead of silently overwriting their change.
+export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus }) {
   const guard = guardPaid ? " AND payment_status != 'confirmed'" : "";
-  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}`).bind(
+  const statusGuard = expectedStatus ? " AND status = ?" : "";
+  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}`).bind(
     ...params,
     orderId,
-    cafeId
+    cafeId,
+    ...(expectedStatus ? [expectedStatus] : [])
   );
 }
 

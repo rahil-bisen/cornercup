@@ -1,0 +1,5 @@
+# Corner Cup. Guests reach a café through its own QR code; staff screens are never for search engines.
+User-agent: *
+Disallow: /operator
+Disallow: /c/*/owner
+Disallow: /c/*/admin

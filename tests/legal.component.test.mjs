@@ -62,11 +62,11 @@ test.after(async () => {
 
 const ok = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
 
-function configFor(slug, gateway) {
+function configFor(slug, gateway, cafe = { address: "1 Test Road", phone: "000", email: "cafe@example.test" }) {
   return {
     currency: "INR",
     slug,
-    cafe: { name: `CAFE-${slug}`, address: "1 Test Road", phone: "000", email: "cafe@example.test" },
+    cafe: { name: `CAFE-${slug}`, ...cafe },
     service: { mode: "counter" },
     ordering: { available: true },
     payments: { provider: gateway ? "razorpay" : "none", gateway, keyId: gateway ? "rzp_test_key" : null },
@@ -75,7 +75,7 @@ function configFor(slug, gateway) {
 
 // `hold` keeps /api/config unanswered until the returned release() is called.
 // `missing` makes /api/config answer 404, as the Worker does for a slug with no café behind it.
-async function mount(slug, page, { gateway = false, hold = false, missing = false } = {}) {
+async function mount(slug, page, { gateway = false, hold = false, missing = false, cafe } = {}) {
   let release = () => {};
   const held = hold
     ? new Promise((resolve) => {
@@ -88,7 +88,7 @@ async function mount(slug, page, { gateway = false, hold = false, missing = fals
       if (missing) {
         return { ok: false, status: 404, text: async () => JSON.stringify({ error: "No café found at that web address." }) };
       }
-      return ok(configFor(slug, gateway));
+      return ok(configFor(slug, gateway, cafe));
     }
     return ok({});
   };
@@ -190,5 +190,52 @@ test("a policy page for an unknown café shows 'Café not found', not placeholde
     assert.doesNotMatch(view.text(), /\[Business Name\]|Terms/);
   } finally {
     await view.unmount();
+  }
+});
+
+/* ----------------------------------------- missing contact details are left out */
+
+const PLACEHOLDER = /\[(Address|Phone|Email|Business Name)\]/;
+
+for (const page of ["about", "contact", "terms", "privacy", "refund"]) {
+  test(`${page}: a café with no contact details shows no placeholders`, async () => {
+    const view = await mount("bare-cafe", page, { cafe: { address: "", phone: "", email: "" } });
+    try {
+      assert.doesNotMatch(view.text(), PLACEHOLDER);
+      assert.doesNotMatch(view.text(), / at \.|Call  |write to \.|·\s*·/, "no sentence left with a hole in it");
+      assert.match(view.text(), /CAFE-bare-cafe/);
+    } finally {
+      await view.unmount();
+    }
+  });
+}
+
+test("contact: with no details the page points guests to the staff", async () => {
+  const view = await mount("bare-cafe", "contact", { cafe: {} });
+  try {
+    assert.match(view.text(), /Please speak to our staff in the café/);
+    assert.doesNotMatch(view.text(), /Address:|Phone:|Email:/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("only the details the café gave are shown, in sentences that still read", async () => {
+  const about = await mount("phone-only", "about", { cafe: { phone: "98765 43210" } });
+  try {
+    assert.match(about.text(), /CAFE-phone-only is a café\./);
+    assert.match(about.text(), /Questions before you visit\? Call 98765 43210\./);
+    assert.doesNotMatch(about.text(), /write to/);
+    assert.doesNotMatch(about.text(), PLACEHOLDER);
+  } finally {
+    await about.unmount();
+  }
+  const refund = await mount("email-only", "refund", { cafe: { email: "hi@cafe.test" } });
+  try {
+    assert.match(refund.text(), /Email hi@cafe\.test with your order number/);
+    assert.doesNotMatch(refund.text(), /Call/);
+    assert.doesNotMatch(refund.text(), PLACEHOLDER);
+  } finally {
+    await refund.unmount();
   }
 });

@@ -218,3 +218,81 @@ test("a dine-in order with a daily number shows it large and in the tab title", 
     await page.unmount();
   }
 });
+
+/* ------------------------------------------------- polling stops when finished */
+
+// Records the page's 15-second poll timer, and lets each fetch answer with the order as it is "now".
+async function watchPolling(firstStatus) {
+  const timers = new Map();
+  const cleared = new Set();
+  const realSet = globalThis.setInterval;
+  const realClear = globalThis.clearInterval;
+  globalThis.setInterval = (fn, ms) => {
+    const id = realSet(() => {}, 1 << 30);
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  globalThis.clearInterval = (id) => {
+    cleared.add(id);
+    realClear(id);
+  };
+  const page = await mount({ ...TABLE_ORDER, status: firstStatus });
+  let current = firstStatus;
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads += 1;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ order: { ...TABLE_ORDER, status: current } }) };
+  };
+  const live = () => [...timers.keys()].filter((id) => timers.get(id).ms === 15000 && !cleared.has(id));
+  return {
+    page,
+    live,
+    reads: () => reads,
+    setStatus(next) {
+      current = next;
+    },
+    async tick() {
+      for (const id of live()) await act(async () => timers.get(id).fn());
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    },
+    async done() {
+      await page.unmount();
+      globalThis.setInterval = realSet;
+      globalThis.clearInterval = realClear;
+    },
+  };
+}
+
+for (const status of ["served", "cancelled"]) {
+  test(`a ${status} order is not polled, and stops saying it updates live`, async () => {
+    const watch = await watchPolling(status);
+    try {
+      await watch.tick();
+      assert.equal(watch.live().length, 0, "no poll timer left running");
+      assert.equal(watch.reads(), 0, "no further requests");
+      assert.doesNotMatch(watch.page.text(), /Updating live/);
+    } finally {
+      await watch.done();
+    }
+  });
+}
+
+test("an order still on its way keeps polling, and stops the moment it is served", async () => {
+  const watch = await watchPolling("ready");
+  try {
+    assert.equal(watch.live().length, 1, "polling while it is on its way");
+    assert.match(watch.page.text(), /Updating live/);
+
+    watch.setStatus("served");
+    await watch.tick();
+    assert.equal(watch.live().length, 0, "the timer stopped once the order was served");
+    const reads = watch.reads();
+    await watch.tick();
+    assert.equal(watch.reads(), reads, "and nothing more is fetched");
+    assert.doesNotMatch(watch.page.text(), /Updating live/);
+  } finally {
+    await watch.done();
+  }
+});

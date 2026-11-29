@@ -9,6 +9,8 @@ import { gatewayEnabled } from "../lib/payments.js";
 import { hasDailyNumber, orderLabel, orderMatchesTerm } from "../lib/orderNumber.js";
 import DietMark from "../components/DietMark.jsx";
 import { placeholderInitial } from "../lib/menuImages.js";
+import { useSessionCheck } from "../lib/sessionCheck.js";
+import ReconnectNotice from "../components/ReconnectNotice.jsx";
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -19,7 +21,6 @@ const LATE_MINUTES = 20;
 const BOARD_POLL_MS = 10 * 1000;
 
 export default function Admin() {
-  const [session, setSession] = useState("checking");
   // The board cannot read its HttpOnly cookie, so the server hands it a CSRF token that proves a
   // sign-out-everywhere request really came from this page and not from another site.
   const [csrfToken, setCsrfToken] = useState("");
@@ -29,41 +30,16 @@ export default function Admin() {
   // Empty until the config arrives: the header shows a loading bar instead of the generic "Café".
   const cafe = config ? cafeName(config) : "";
 
-  // The session is an HttpOnly cookie, so the page cannot see it — it has to ask the server once
-  // on load instead of reading a token out of storage.
+  // The session is an HttpOnly cookie, so the page cannot see it — it asks the server on load, then
+  // every ten minutes (sliding expiry: the status call renews the session row and reissues this
+  // browser's cookie, so a board left open through a long shift keeps working). Only a 401/403 signs
+  // the board out; a timeout, a 5xx or a dropped connection shows "Reconnecting…" and retries.
   useEffect(() => {
-    let alive = true;
     localStorage.removeItem("admin_token");
-    api("/api/admin/session")
-      .then((payload) => {
-        if (!alive) return;
-        setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
-        setSession("in");
-      })
-      .catch(() => {
-        if (alive) setSession("out");
-      });
-    return () => {
-      alive = false;
-    };
   }, []);
-
-  // Sliding expiry: the status call renews the session row and reissues this browser's cookie in the
-  // same response, so a board left open through a long shift keeps working. Ten minutes is frequent
-  // enough that the session never drifts near its twelve-hour limit while the screen is open.
-  useEffect(() => {
-    if (session !== "in") return undefined;
-    const timer = setInterval(async () => {
-      try {
-        const payload = await api("/api/admin/session");
-        setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
-      } catch {
-        // The session was revoked or expired: drop back to sign-in instead of polling a dead session.
-        setSession("out");
-      }
-    }, 10 * 60 * 1000);
-    return () => clearInterval(timer);
-  }, [session]);
+  const { session, setSession, reconnecting } = useSessionCheck("/api/admin/session", (payload) =>
+    setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "")
+  );
 
   // Ordinary sign-out ends this browser only: the server deletes this session's row, so a copied cookie
   // stops working here while every other device keeps its own session. Ending the other devices is a
@@ -122,7 +98,9 @@ export default function Admin() {
   if (session === "checking") {
     return (
       <main className="login-wrap">
-        <p className="muted small">Checking your session…</p>
+        <p className="muted small" role="status">
+          {reconnecting ? "Can't reach the server right now. Trying again…" : "Checking your session…"}
+        </p>
       </main>
     );
   }
@@ -131,7 +109,9 @@ export default function Admin() {
     return <AdminLogin onSignIn={startSession} ownerAuth={config && config.ownerAuth} />;
   }
   return (
-    <AdminShell
+    <>
+      {reconnecting && <ReconnectNotice />}
+      <AdminShell
       onSignOut={signOut}
       onSignOutEverywhere={signOutEverywhere}
       csrfToken={csrfToken}
@@ -143,6 +123,7 @@ export default function Admin() {
         setRevision((value) => value + 1);
       }}
     />
+    </>
   );
 }
 
@@ -440,7 +421,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [arrived, setArrived] = useState([]);
-  const [sound, setSound] = useState(() => localStorage.getItem("board_sound") === "on");
+  // On unless the owner switched it off: a new order the kitchen doesn't hear is a guest left waiting.
+  const [sound, setSound] = useState(() => localStorage.getItem("board_sound") !== "off");
+  // True when the browser is holding audio until someone touches the page (autoplay rules). The board
+  // then asks for one tap instead of failing silently.
+  const [soundBlocked, setSoundBlocked] = useState(false);
   const seen = useRef(null);
   const audio = useRef(null);
   const soundRef = useRef(sound);
@@ -449,15 +434,26 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   const counterOnlyRef = useRef(counterOnly);
   counterOnlyRef.current = counterOnly;
 
-  // Two rising notes, built on the fly so the board ships no audio file. A blocked AudioContext
-  // is not worth an error: the visual alert still lands.
+  // The board's one AudioContext, created on demand. Browsers start it "suspended" until the page has
+  // been touched; that state is what the "Tap to enable sound" prompt reports.
+  const audioContext = useCallback(() => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    audio.current = audio.current || new AudioCtx();
+    return audio.current;
+  }, []);
+
+  // Two rising notes, built on the fly so the board ships no audio file. If the browser is still
+  // holding audio, the board says so (the visual alert lands either way).
   const beep = useCallback(() => {
     if (!soundRef.current) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      audio.current = audio.current || new AudioCtx();
-      const ctx = audio.current;
+      const ctx = audioContext();
+      if (!ctx) return;
+      if (ctx.state === "suspended") {
+        setSoundBlocked(true);
+        return;
+      }
       const note = (start, frequency) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -475,7 +471,46 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     } catch {
       /* no sound, no problem */
     }
-  }, []);
+  }, [audioContext]);
+
+  // With sound on, find out straight away whether the browser will let it play, rather than at the
+  // first order. Any tap anywhere on the page unlocks it; the banner's button is the obvious one.
+  const unlockSound = useCallback(async () => {
+    const ctx = audioContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === "suspended") await ctx.resume();
+    } catch {
+      /* still blocked */
+    }
+    const unlocked = ctx.state !== "suspended";
+    setSoundBlocked(!unlocked);
+    return unlocked;
+  }, [audioContext]);
+
+  useEffect(() => {
+    if (!sound) {
+      setSoundBlocked(false);
+      return undefined;
+    }
+    let ctx = null;
+    try {
+      ctx = audioContext();
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) return undefined;
+    setSoundBlocked(ctx.state === "suspended");
+    const onFirstTouch = () => {
+      unlockSound();
+    };
+    window.addEventListener("pointerdown", onFirstTouch, { once: true });
+    window.addEventListener("keydown", onFirstTouch, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstTouch);
+      window.removeEventListener("keydown", onFirstTouch);
+    };
+  }, [sound, audioContext, unlockSound]);
 
   const load = useCallback(async () => {
     try {
@@ -506,33 +541,18 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     }
   }, [call, beep]);
 
-  // Polling stops while the screen is hidden (a background tab, a phone in a pocket) and refreshes
-  // immediately when it comes back, so a forgotten tab costs nothing and returning staff never wait
-  // for the next tick.
+  // The board keeps checking for orders while it is hidden (a background tab, a tablet whose screen
+  // went dark): that is exactly when the new-order sound and the "(3) Orders" tab title matter. Browsers
+  // may slow a hidden tab's timer, so coming back to the screen also refreshes at once.
   useEffect(() => {
     load();
-    let timer = null;
-    const start = () => {
-      if (timer === null) timer = setInterval(load, BOARD_POLL_MS);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
+    const timer = setInterval(load, BOARD_POLL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        load();
-        start();
-      } else {
-        stop();
-      }
+      if (document.visibilityState === "visible") load();
     };
-    if (document.visibilityState === "visible") start();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      stop();
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [load]);
@@ -557,30 +577,34 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     };
   }, [openNow, cafe]);
 
-  const toggleSound = () => {
+  const toggleSound = async () => {
     const next = !sound;
     setSound(next);
+    soundRef.current = next;
     localStorage.setItem("board_sound", next ? "on" : "off");
     if (!next) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        audio.current = audio.current || new AudioCtx();
-        audio.current.resume().catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
-    beep();
+    // The toggle is itself a tap, so this is the moment the browser allows audio to start.
+    if (await unlockSound()) beep();
   };
 
+  const enableBlockedSound = async () => {
+    if (await unlockSound()) beep();
+  };
+
+  // The status the board is showing goes with the change, so the server refuses it (409) if another
+  // staff member moved the ticket first. Either way the board reloads to show the order as it is now.
   const setStatus = async (id, status) => {
     setBusy(id);
+    const shown = (orders || []).find((order) => order.id === id);
     try {
-      await call(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await call(`/api/admin/orders/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(shown ? { status, expectedStatus: shown.status } : { status }),
+      });
       await load();
     } catch (err) {
       setError(err.message);
+      if (err.code === "order_changed") await load();
     } finally {
       setBusy("");
     }
@@ -706,6 +730,15 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
           {sound ? "🔔 Sound on" : "🔕 Sound off"}
         </button>
       </div>
+
+      {sound && soundBlocked && (
+        <div className="sound-blocked" role="status">
+          <span>🔇 Your browser is holding the new-order sound until you tap the screen.</span>
+          <button type="button" className="btn primary small-btn" onClick={enableBlockedSound}>
+            Tap to enable sound
+          </button>
+        </div>
+      )}
 
       {!counterOnly && (
       <div className="owner-tabs" role="tablist" aria-label="Filter orders by payment">
@@ -893,8 +926,24 @@ function offsetLabel(minutes) {
   return `Current (UTC${sign}${hours}${rest ? `:${String(rest).padStart(2, "0")}` : ""})`;
 }
 
+// Which contact details the guest pages (About, Contact and the policies) are missing, by the saved
+// settings. Those pages leave a missing detail out rather than show a placeholder, so the owner is told
+// here instead.
+export function missingContactDetails(settings) {
+  if (!settings) return [];
+  return [
+    ["address", settings.contactAddress],
+    ["phone number", settings.contactPhone],
+    ["email address", settings.contactEmail],
+  ]
+    .filter(([, value]) => !String(value || "").trim())
+    .map(([label]) => label);
+}
+
 function SettingsTab({ call, onSaved }) {
   const [form, setForm] = useState(null);
+  // The settings as last saved, so the missing-details warning describes what guests see now.
+  const [savedSettings, setSavedSettings] = useState(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -903,7 +952,9 @@ function SettingsTab({ call, onSaved }) {
     let alive = true;
     call("/api/admin/settings")
       .then((payload) => {
-        if (alive) setForm({ ...payload.settings, password: "", currentPassword: "" });
+        if (!alive) return;
+        setForm({ ...payload.settings, password: "", currentPassword: "" });
+        setSavedSettings(payload.settings);
       })
       .catch((err) => {
         if (alive) setError(err.message);
@@ -941,6 +992,7 @@ function SettingsTab({ call, onSaved }) {
         }),
       });
       setForm({ ...payload.settings, password: "", currentPassword: "" });
+      setSavedSettings(payload.settings);
       setSaved(true);
       if (onSaved) await onSaved();
     } catch (err) {
@@ -963,6 +1015,14 @@ function SettingsTab({ call, onSaved }) {
         <h1>Café setup</h1>
         <p className="muted small">One outlet, configured without touching code</p>
       </div>
+
+      {missingContactDetails(savedSettings).length > 0 && (
+        <p className="setup-warning" role="status">
+          <strong>Your guest pages have no {joinWords(missingContactDetails(savedSettings))} yet.</strong> About, Contact and
+          the policy pages leave them out until you add them below. Payment providers check these pages for
+          real contact details.
+        </p>
+      )}
 
       <form className="add-form" onSubmit={save}>
         <div className="add-grid">
@@ -2224,4 +2284,10 @@ function SecurityTab({ call, onSignOut }) {
       </p>
     </section>
   );
+}
+
+// "address, phone number and email address"
+function joinWords(words) {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

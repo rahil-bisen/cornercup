@@ -335,3 +335,40 @@ test("T18: a downgrade that read the row before a confirmation changes nothing",
     await clean(cafe.cafeId);
   }
 });
+
+test("T18c: \"paid at counter\" cannot overwrite a confirmed online payment", { skip }, async () => {
+  const cafe = await seed();
+  const cookie = await staffLogin(cafe.slug);
+  try {
+    const orderId = await createOrder(cafe);
+    assert.equal((await patchPayment(cafe.slug, cookie, orderId, "confirmed")).status, 200);
+    const paid = await rawOrder(cafe.cafeId, orderId);
+
+    const res = await patchPayment(cafe.slug, cookie, orderId, "counter");
+    assert.equal(res.status, 409);
+    const body = await res.json();
+    assert.equal(body.code, "payment_already_confirmed");
+    assert.match(body.error, /already paid online/);
+
+    const after = await rawOrder(cafe.cafeId, orderId);
+    assert.equal(after.payment_status, "confirmed", "the online payment stands");
+    assert.equal(after.payment_method, paid.payment_method, "its method is not rewritten as cash");
+    assert.equal(after.paid_at, paid.paid_at, "and its payment time is kept");
+  } finally {
+    await clean(cafe.cafeId);
+  }
+});
+
+test("T18d: a counter payment issued after a confirmation landed (no read first) writes nothing", { skip }, async () => {
+  const cafe = await seed();
+  const cookie = await staffLogin(cafe.slug);
+  try {
+    const orderId = await createOrder(cafe);
+    assert.equal((await patchPayment(cafe.slug, cookie, orderId, "confirmed")).status, 200);
+    const result = await runStatementWithoutRead(cafe.cafeId, orderId, "counter");
+    assert.equal(result.changes, 0, "the guard is in the statement itself");
+    assert.equal(result.order.payment_status, "confirmed");
+  } finally {
+    await clean(cafe.cafeId);
+  }
+});
