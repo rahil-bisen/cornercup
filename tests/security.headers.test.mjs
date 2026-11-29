@@ -46,6 +46,9 @@ function assertSecurityHeaders(headers, where) {
   assert.ok(csp.includes("base-uri 'self'"), "base tag cannot be retargeted");
   assert.ok(csp.includes("form-action 'self'"), "forms cannot post off-origin");
   assert.equal(csp.includes("unsafe-inline"), false, "no inline script/style allowance");
+  // Razorpay Checkout opens its window as a frame from api.razorpay.com; blocking it shows a blank page.
+  assert.match(csp, /frame-src [^;]*https:\/\/api\.razorpay\.com/, "Razorpay's checkout frame is allowed");
+  assert.match(csp, /connect-src [^;]*https:\/\/lumberjack\.razorpay\.com/, "Razorpay's SDK can report");
   assert.equal(csp.includes("unsafe-eval"), false, "no eval allowance");
   assert.equal(csp.includes("*"), false, "no wildcard origin");
   assert.equal(/(^|[;\s])http:/.test(csp), false, "no plaintext scheme in CSP");
