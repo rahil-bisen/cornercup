@@ -263,8 +263,6 @@ export function abandonClaimStatement(env, { cafeId, key, fingerprint, now }) {
 // "counter" (paid at the counter) must never overwrite one either: it would rewrite an online payment's
 // method, time and record as cash. Only "confirmed" itself stays unguarded.
 export function paymentStatusSets(paymentStatus, now) {
-  // "Payment received" at the counter must never overwrite a payment confirmed online: it would rewrite
-  // the online payment's method, time and record as cash.
   if (paymentStatus === "counter") {
     return {
       sets: ["payment_status = ?", "payment_method = 'counter'", "paid_at = ?"],
