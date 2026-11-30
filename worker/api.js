@@ -489,6 +489,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
 
     if (path[1] === "orders" && method === "GET") return adminOrders(env, cafe);
     if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2]);
+    if (path[1] === "orders" && path[2] && path[3] === "recheck" && method === "POST") return adminRecheckPayment(request, env, cafe, path[2]);
 
     if (path[1] === "menu" && path[2] === "reseed" && method === "POST") return adminReseedMenu(request, env, cafe);
     if (path[1] === "menu" && method === "GET") return adminMenu(env, cafe);
@@ -1952,32 +1953,119 @@ async function verifyRazorpayPayment(request, env, cafe, id, ctx) {
   }
 
   if (payment.order_id !== razorpayOrderId) {
+    console.error("Razorpay payment not settled", { source: "verify", reason: "order-mismatch", order: order.id, payment: razorpayPaymentId });
     return json({ error: "That payment doesn't belong to this order." }, 409);
   }
 
-  if (payment.currency !== "INR") {
-    console.error("Razorpay currency mismatch", { order: order.id, received: payment.currency });
-    return json({ ok: true, paymentStatus: "unpaid", reason: "currency-mismatch" });
-  }
+  const result = await settleRazorpayPayment(env, cafe, order, payment, ctx, { source: "verify", capture: true });
+  return json({
+    ok: true,
+    paymentStatus: result.status,
+    ...(result.reason ? { reason: result.reason } : {}),
+    ...(result.state ? { state: result.state } : {}),
+  });
+}
 
-  if (payment.status !== "captured") {
-    return json({ ok: true, paymentStatus: "unpaid", state: payment.status || null });
+// One authenticated call to Razorpay's API. Returns the parsed body, or null on any failure; the
+// failure is logged with the path and HTTP status only, never the credentials.
+async function razorpayApi(env, path, { method = "GET", body } = {}) {
+  try {
+    const response = await fetch(`${RAZORPAY_API}${path}`, {
+      method,
+      headers: {
+        authorization: `Basic ${btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`)}`,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(RAZORPAY_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.error("Razorpay API call failed", { path, method, status: response.status });
+      return null;
+    }
+    return await response.json();
+  } catch (err) {
+    console.error("Razorpay API call failed", { path, method, error: err && err.message ? err.message : String(err) });
+    return null;
   }
+}
 
-  // Not "at least": a ticket settles only for exactly what it is owed.
-  if (Number(payment.amount) !== order.total_cents) {
-    console.error("Razorpay amount mismatch", { order: order.id, expected: order.total_cents, received: payment.amount });
-    return json({ ok: true, paymentStatus: "unpaid", reason: "amount-mismatch" });
-  }
+// Settles a ticket from a payment entity Razorpay itself produced (fetched with our key, or in a
+// signed webhook). It must be for this ticket's Razorpay order, in INR, for exactly what is owed. An
+// "authorized" payment is captured for that amount when `capture` is set (browser check and webhook):
+// a payment left authorized is never collected, and Razorpay later refunds it. Every refusal is logged
+// with ids, status and amounts only. Returns { status, reason?, state? }: the order's status afterwards.
+async function settleRazorpayPayment(env, cafe, order, payment, ctx, { source, capture }) {
+  const id = payment && payment.id ? String(payment.id) : null;
+  const refuse = (reason, state) => {
+    console.error("Razorpay payment not settled", {
+      source,
+      reason,
+      order: order.id,
+      payment: id,
+      status: state || (payment && payment.status) || null,
+      expected: order.total_cents,
+      received: payment ? payment.amount : null,
+      currency: payment ? payment.currency || null : null,
+    });
+    return { status: order.payment_status === "confirmed" ? "confirmed" : "unpaid", reason, ...(state ? { state } : {}) };
+  };
 
-  if (await markRazorpayPaid(env, cafe, order.id, razorpayOrderId, razorpayPaymentId, ctx)) {
-    return json({ ok: true, paymentStatus: "confirmed" });
+  if (!payment || !id) return refuse("no-payment");
+  if (payment.order_id !== order.payment_ref) return refuse("order-mismatch");
+  if (payment.currency !== "INR") return refuse("currency-mismatch");
+  // Not "at least": a ticket settles only for exactly what it is owed, and nothing else is captured.
+  if (Number(payment.amount) !== order.total_cents) return refuse("amount-mismatch");
+
+  let status = payment.status;
+  if (status === "authorized" && capture) {
+    const captured = await razorpayApi(env, `/payments/${encodeURIComponent(id)}/capture`, {
+      method: "POST",
+      body: { amount: order.total_cents, currency: "INR" },
+    });
+    // A refused capture usually means it was captured already (by Razorpay or the other path): ask.
+    const latest = captured || (await razorpayApi(env, `/payments/${encodeURIComponent(id)}`));
+    status = latest ? latest.status : status;
   }
-  // Settled some other way in the meantime (paid at the counter, or a webhook got there first).
+  if (status !== "captured") return refuse("not-captured", status || "unknown");
+
+  if (await markRazorpayPaid(env, cafe, order.id, order.payment_ref, id, ctx)) return { status: "confirmed" };
+  // Settled some other way in the meantime (paid at the counter, or the other confirmation path won).
   const now = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
     .bind(order.id, cafe.id)
     .first();
-  return json({ ok: true, paymentStatus: now ? now.payment_status : "confirmed" });
+  return { status: now ? now.payment_status : "confirmed" };
+}
+
+// Owner "Re-check payment": for an online ticket still showing unpaid, asks Razorpay for the payments
+// on its Razorpay order and settles it only if one is already captured for exactly the right amount.
+// It never captures: money moves only through the guest's own checkout or the webhook.
+async function adminRecheckPayment(request, env, cafe, id) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) {
+    return json({ error: "That request couldn't be verified. Reload the board and try again." }, 403);
+  }
+  if (!razorpayConfigured(env)) return json({ error: "Online payments aren't switched on." }, 503);
+  const order = await env.DB.prepare(
+    "SELECT id, total_cents, payment_status, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
+  )
+    .bind(String(id || ""), cafe.id)
+    .first();
+  if (!order) return json({ error: "Order not found." }, 404);
+  if (!order.payment_ref) return json({ error: "This order has no online payment to check." }, 409);
+  if (order.payment_status === "confirmed") return json({ ok: true, paymentStatus: "confirmed" });
+
+  const list = await razorpayApi(env, `/orders/${encodeURIComponent(order.payment_ref)}/payments`);
+  if (!list) return json({ error: "We couldn't reach Razorpay. Try again in a moment." }, 502);
+  const items = Array.isArray(list.items) ? list.items : [];
+  const captured = items.find((p) => p && p.status === "captured");
+  if (!captured) {
+    const states = items.map((p) => (p && p.status) || "unknown");
+    console.error("Razorpay re-check found no captured payment", { order: order.id, states });
+    return json({ ok: true, paymentStatus: order.payment_status, states });
+  }
+  const result = await settleRazorpayPayment(env, cafe, order, captured, null, { source: "recheck", capture: false });
+  return json({ ok: true, paymentStatus: result.status, ...(result.reason ? { reason: result.reason } : {}) });
 }
 
 // The single place a Razorpay ticket becomes paid, shared by the browser verification and the
@@ -2112,24 +2200,12 @@ async function razorpayWebhook(request, env, cafe, ctx) {
     return json({ ok: true, ignored: "order-mismatch" });
   }
 
-  if (event.event === "payment.captured" || event.event === "order.paid") {
-    const amount = Number((payment && payment.amount) || (razorpayOrder && razorpayOrder.amount_paid) || 0);
-    const currency = (payment && payment.currency) || (razorpayOrder && razorpayOrder.currency) || null;
-
-    if (payment && payment.status !== "captured") {
-      return json({ ok: true, ignored: "not-captured" });
-    }
-
-    if (currency !== "INR" || !Number.isFinite(amount) || amount !== order.total_cents) {
-      console.error("Razorpay amount mismatch", { order: ourOrderId, expected: order.total_cents, received: amount, currency });
-      // Acknowledge so Razorpay stops retrying — this event can never settle this ticket.
-      return json({ ok: true, ignored: "amount-mismatch" });
-    }
-
+  if (event.event === "payment.captured" || event.event === "order.paid" || event.event === "payment.authorized") {
     if (order.payment_status === "confirmed") return json({ ok: true, alreadyConfirmed: true });
-
-    const confirmed = await markRazorpayPaid(env, cafe, ourOrderId, razorpayOrderId, (payment && payment.id) || null, ctx);
-    return json(confirmed ? { ok: true, confirmed: true } : { ok: true, ignored: "already-settled" });
+    // Acknowledged either way so Razorpay stops retrying; a refusal is logged by the settle step.
+    const result = await settleRazorpayPayment(env, cafe, order, payment, ctx, { source: `webhook ${event.event}`, capture: true });
+    if (result.reason) return json({ ok: true, ignored: result.reason });
+    return json(result.status === "confirmed" ? { ok: true, confirmed: true } : { ok: true, ignored: "already-settled" });
   }
 
   if (event.event === "payment.failed") {
