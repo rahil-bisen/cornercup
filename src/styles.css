@@ -3401,3 +3401,58 @@ summary:focus-visible,
   font-size: 0.92rem;
   line-height: 1.45;
 }
+
+/* ======================================================= text selection */
+/* Tappable UI (buttons, tabs, menu and order cards, chips, icons, emoji, images) never turns a
+   long-press or a double tap into a text selection or the copy/share popup. Content people need to
+   copy (inputs, order numbers, contact details, policy pages, recovery codes, slugs, QR links,
+   errors) stays selectable, including when it sits inside a card above. Zoom, copy and right-click
+   are untouched, and keyboard focus rings live with each component. */
+.no-select,
+button,
+.btn,
+.link-btn,
+.icon-btn,
+.add-btn,
+.stepper,
+.pill,
+.category-nav-wrap,
+.category-nav,
+.menu-item,
+.cart-bar,
+.order-card,
+.owner-tabs,
+.admin-tabs,
+.table-chip,
+.brand-mark,
+.menu-emoji,
+.state-emoji,
+.diet-mark,
+.scan-icon,
+.timeline-dot,
+img,
+svg {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
+.selectable,
+input,
+textarea,
+.alert,
+.order-table,
+.order-id,
+.order-ticket-number,
+.url-note,
+.table-chip small,
+.legal-page,
+.site-foot {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
