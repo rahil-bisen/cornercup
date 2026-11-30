@@ -248,3 +248,31 @@ test("once staff take payment at the counter the guest sees it as paid", async (
     await second.unmount();
   }
 });
+
+test("an online order on Razorpay test keys says TEST MODE, even after it is paid", async () => {
+  const testConfig = { ...CONFIG, payments: { ...CONFIG.payments, testMode: true } };
+  const order = { ...ORDER, paymentMethod: "razorpay", paymentStatus: "confirmed", paidAt: "2026-11-27T10:30:00.000Z" };
+  const page = await mount(`http://localhost/c/testmode-cafe/order/ABC123#t=${TOKEN}`, (url) =>
+    url.includes("/config") ? reply(testConfig) : reply({ order })
+  );
+  try {
+    await settle();
+    assert.match(page.text(), /TEST MODE: no real money/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("live keys show no TEST MODE notice on tracking", async () => {
+  const liveConfig = { ...CONFIG, payments: { ...CONFIG.payments, keyId: "rzp_live_key", testMode: false } };
+  const order = { ...ORDER, paymentMethod: "razorpay", paymentStatus: "confirmed", paidAt: "2026-11-27T10:30:00.000Z" };
+  const page = await mount(`http://localhost/c/live-cafe/order/ABC123#t=${TOKEN}`, (url) =>
+    url.includes("/config") ? reply(liveConfig) : reply({ order })
+  );
+  try {
+    await settle();
+    assert.doesNotMatch(page.text(), /TEST MODE/);
+  } finally {
+    await page.unmount();
+  }
+});

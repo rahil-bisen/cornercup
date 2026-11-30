@@ -255,6 +255,11 @@ async function readImageBytes(request) {
 }
 const PAYMENT_STATUSES = ["unpaid", "submitted", "confirmed", "counter", "failed"];
 
+// Money actually taken. Staff "Payment received" stores 'counter' with paid_at; older rows where a
+// guest only chose the counter also say 'counter' but have no paid_at, and are still owed.
+const CASH_TAKEN_SQL = "(payment_status = 'counter' AND paid_at IS NOT NULL)";
+const PAID_SQL = `(payment_status = 'confirmed' OR ${CASH_TAKEN_SQL})`;
+
 // Another staff member moved the ticket first. The board reloads and shows the order as it is now.
 function orderChangedResponse(currentStatus) {
   return json(
@@ -1055,7 +1060,20 @@ async function getTables(env, cafe) {
 }
 
 function razorpayConfigured(env) {
-  return Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return false;
+  // Staging sets RAZORPAY_TEST_KEYS_ONLY: a live key there is refused and Razorpay stays off. The key is
+  // never logged, only that it was refused.
+  if (env.RAZORPAY_TEST_KEYS_ONLY === "true" && !razorpayTestMode(env)) {
+    if (!warnedLiveKey) console.warn("Razorpay is off: this deployment accepts only rzp_test_ keys");
+    warnedLiveKey = true;
+    return false;
+  }
+  return true;
+}
+let warnedLiveKey = false;
+
+function razorpayTestMode(env) {
+  return String(env.RAZORPAY_KEY_ID || "").startsWith("rzp_test_");
 }
 
 // This deployment sells the Razorpay version and nothing else. The direct-UPI board lives in a
@@ -1091,6 +1109,8 @@ function getConfig(env, cafe) {
       provider,
       gateway: provider === "razorpay",
       keyId: provider === "razorpay" ? env.RAZORPAY_KEY_ID : null,
+      // Test keys: checkout and the board say "TEST MODE: no real money".
+      testMode: provider === "razorpay" && razorpayTestMode(env),
     },
   });
 }
@@ -1693,9 +1713,13 @@ async function submitPayment(request, env, cafe, id) {
   }).run();
 
   if (Number(written && written.meta && written.meta.changes) !== 1) {
-    return json({ ok: true, paymentStatus: "confirmed" });
+    // Already settled (paid online, or staff took the cash): say which, and change nothing.
+    const row = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
+      .bind(id, cafe.id)
+      .first();
+    return json({ ok: true, paymentStatus: row ? row.payment_status : "confirmed" });
   }
-  return json({ ok: true, paymentStatus: "counter" });
+  return json({ ok: true, paymentStatus: "unpaid", paymentMethod: "counter" });
 }
 
 // The payment payload Checkout needs. Amount and currency come from the stored order and a
@@ -1927,11 +1951,11 @@ async function verifyRazorpayPayment(request, env, cafe, id, ctx) {
     return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
   }
 
-  if (payment.order_id && payment.order_id !== razorpayOrderId) {
+  if (payment.order_id !== razorpayOrderId) {
     return json({ error: "That payment doesn't belong to this order." }, 409);
   }
 
-  if (payment.currency && payment.currency !== "INR") {
+  if (payment.currency !== "INR") {
     console.error("Razorpay currency mismatch", { order: order.id, received: payment.currency });
     return json({ ok: true, paymentStatus: "unpaid", reason: "currency-mismatch" });
   }
@@ -1946,23 +1970,46 @@ async function verifyRazorpayPayment(request, env, cafe, id, ctx) {
     return json({ ok: true, paymentStatus: "unpaid", reason: "amount-mismatch" });
   }
 
-  await markRazorpayPaid(env, cafe, order.id, razorpayOrderId, razorpayPaymentId, ctx);
-  return json({ ok: true, paymentStatus: "confirmed" });
+  if (await markRazorpayPaid(env, cafe, order.id, razorpayOrderId, razorpayPaymentId, ctx)) {
+    return json({ ok: true, paymentStatus: "confirmed" });
+  }
+  // Settled some other way in the meantime (paid at the counter, or a webhook got there first).
+  const now = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
+    .bind(order.id, cafe.id)
+    .first();
+  return json({ ok: true, paymentStatus: now ? now.payment_status : "confirmed" });
 }
 
 // The single place a Razorpay ticket becomes paid, shared by the browser verification and the
-// webhook. The `payment_status != 'confirmed'` guard makes repeated events a no-op, which is what
-// keeps the owner alert from firing twice for one payment.
+// webhook. Only an order still waiting for payment, on this exact Razorpay order, changes: a repeat or
+// late event is a no-op (so the owner alert fires once), and a payment that lands after staff already
+// took cash at the counter never rewrites that record. That case is logged so the owner can refund.
+const AWAITING_PAYMENT_SQL = "payment_status IN ('unpaid', 'submitted', 'failed')";
+
 async function markRazorpayPaid(env, cafe, orderId, razorpayOrderId, paymentId, ctx) {
   const now = new Date().toISOString();
   const result = await env.DB.prepare(
-    "UPDATE orders SET payment_status = 'confirmed', payment_method = 'razorpay', payment_ref = ?, payment_txn = ?, paid_at = ?, updated_at = ? WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed'"
+    "UPDATE orders SET payment_status = 'confirmed', payment_method = 'razorpay', payment_txn = ?, paid_at = ?, updated_at = ? " +
+      `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND ${AWAITING_PAYMENT_SQL}`
   )
-    .bind(razorpayOrderId, paymentId, now, now, orderId, cafe.id)
+    .bind(paymentId, now, now, orderId, cafe.id, razorpayOrderId)
     .run();
 
   const changed = Boolean(result.meta && result.meta.changes);
-  if (changed) notifyOwnerPaid(env, cafe, orderId, paymentId, ctx);
+  if (changed) {
+    notifyOwnerPaid(env, cafe, orderId, paymentId, ctx);
+  } else {
+    const row = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
+      .bind(orderId, cafe.id)
+      .first();
+    if (row && row.payment_status === "counter") {
+      console.error("Razorpay payment arrived for an order already paid at the counter; refund one of them", {
+        cafeId: cafe.id,
+        order: orderId,
+        payment: paymentId,
+      });
+    }
+  }
   return changed;
 }
 
@@ -2051,16 +2098,27 @@ async function razorpayWebhook(request, env, cafe, ctx) {
   if (!ourOrderId) return json({ ok: true, ignored: "no-order-reference" });
 
   const order = await env.DB.prepare(
-    "SELECT id, total_cents, payment_status FROM orders WHERE id = ? AND cafe_id = ?"
+    "SELECT id, total_cents, payment_status, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
   )
     .bind(ourOrderId, cafe.id)
     .first();
 
   if (!order) return json({ ok: true, ignored: "unknown-order" });
 
+  // The event must be about the Razorpay order this ticket was given, not just name our order id.
+  const razorpayOrderId = (payment && payment.order_id) || (razorpayOrder && razorpayOrder.id) || null;
+  if (!razorpayOrderId || razorpayOrderId !== order.payment_ref) {
+    console.error("Razorpay webhook for a different gateway order", { order: ourOrderId, event: event.event });
+    return json({ ok: true, ignored: "order-mismatch" });
+  }
+
   if (event.event === "payment.captured" || event.event === "order.paid") {
     const amount = Number((payment && payment.amount) || (razorpayOrder && razorpayOrder.amount_paid) || 0);
-    const currency = (payment && payment.currency) || (razorpayOrder && razorpayOrder.currency) || "INR";
+    const currency = (payment && payment.currency) || (razorpayOrder && razorpayOrder.currency) || null;
+
+    if (payment && payment.status !== "captured") {
+      return json({ ok: true, ignored: "not-captured" });
+    }
 
     if (currency !== "INR" || !Number.isFinite(amount) || amount !== order.total_cents) {
       console.error("Razorpay amount mismatch", { order: ourOrderId, expected: order.total_cents, received: amount, currency });
@@ -2070,21 +2128,20 @@ async function razorpayWebhook(request, env, cafe, ctx) {
 
     if (order.payment_status === "confirmed") return json({ ok: true, alreadyConfirmed: true });
 
-    const razorpayOrderId = (payment && payment.order_id) || (razorpayOrder && razorpayOrder.id) || null;
-    await markRazorpayPaid(env, cafe, ourOrderId, razorpayOrderId, (payment && payment.id) || null, ctx);
-
-    return json({ ok: true, confirmed: true });
+    const confirmed = await markRazorpayPaid(env, cafe, ourOrderId, razorpayOrderId, (payment && payment.id) || null, ctx);
+    return json(confirmed ? { ok: true, confirmed: true } : { ok: true, ignored: "already-settled" });
   }
 
   if (event.event === "payment.failed") {
-    if (order.payment_status !== "confirmed") {
-      const now = new Date().toISOString();
-      await env.DB.prepare(
-        "UPDATE orders SET payment_status = 'failed', payment_method = 'razorpay', payment_txn = ?, updated_at = ? WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed'"
-      )
-        .bind((payment && payment.id) || null, now, ourOrderId, cafe.id)
-        .run();
-    }
+    // Only an order still waiting for its online payment is marked failed: a late failure from an
+    // earlier attempt never overwrites a confirmed payment or cash staff already took.
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE orders SET payment_status = 'failed', payment_txn = ?, updated_at = ? " +
+        `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND payment_method = 'razorpay' AND ${AWAITING_PAYMENT_SQL}`
+    )
+      .bind((payment && payment.id) || null, now, ourOrderId, cafe.id, razorpayOrderId)
+      .run();
     // A failed attempt is not an error: the guest can try again, so stop Razorpay retrying.
     return json({ ok: true, failed: true });
   }
@@ -3398,11 +3455,11 @@ async function adminOrders(env, cafe) {
   const day = await env.DB.prepare(
     `SELECT
        COUNT(*) AS orders,
-       COALESCE(SUM(CASE WHEN payment_status IN ('confirmed', 'counter') THEN total_cents ELSE 0 END), 0) AS collected_cents,
-       COALESCE(SUM(CASE WHEN payment_status IN ('confirmed', 'counter') THEN 1 ELSE 0 END), 0) AS settled_orders,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN total_cents ELSE 0 END), 0) AS collected_cents,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN 1 ELSE 0 END), 0) AS settled_orders,
        COALESCE(SUM(CASE WHEN payment_status = 'confirmed' THEN total_cents ELSE 0 END), 0) AS online_cents,
-       COALESCE(SUM(CASE WHEN payment_status = 'counter' THEN total_cents ELSE 0 END), 0) AS counter_cents,
-       COALESCE(SUM(CASE WHEN payment_status IN ('unpaid', 'submitted', 'failed') AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS pending_cents
+       COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} THEN total_cents ELSE 0 END), 0) AS counter_cents,
+       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS pending_cents
      FROM orders WHERE cafe_id = ? AND created_at >= ?`
   )
     .bind(cafe.id, dayStart)
@@ -3498,7 +3555,7 @@ async function adminUpdateOrder(request, env, cafe, id) {
     expectedStatus = currentStatus;
   }
 
-  // A ticket that is already paid may not be marked unpaid, submitted or failed. The flag rides in
+  // A ticket already paid online may not be marked unpaid, submitted, failed or paid at the counter. The flag rides in
   // the statement's WHERE clause below, so the rule holds even if a confirmation lands in between.
   let guardPaid = false;
   if (body.paymentStatus !== undefined) {

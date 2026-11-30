@@ -26,6 +26,11 @@ export function gatewayEnabled(config) {
   return payments.provider === "razorpay" && payments.gateway === true;
 }
 
+// True when the live gateway runs on Razorpay test keys (no real money moves).
+export function paymentTestMode(config) {
+  return gatewayEnabled(config) && config.payments.testMode === true;
+}
+
 // The value the checkout POST must carry. Never returns anything outside the server's allowlist.
 export function checkoutPaymentMethod(config) {
   const method = gatewayEnabled(config) ? PAYMENT_RAZORPAY : PAYMENT_COUNTER;

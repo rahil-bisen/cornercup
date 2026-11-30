@@ -232,13 +232,14 @@ test("paying at the counter needs the token and can never mark an order paid", {
       assert.equal((await rawOrder(cafe, first.order.id)).payment_status, "unpaid");
     });
 
-    await t.test("the right token still allows pay-at-counter", async () => {
+    await t.test("the right token still allows pay-at-counter, which leaves the bill owed", async () => {
       const res = await payFor(cafe, first.order.id, first.trackToken, "counter");
       assert.equal(res.status, 200);
-      assert.equal((await res.json()).paymentStatus, "counter");
+      assert.deepEqual(await res.json(), { ok: true, paymentStatus: "unpaid", paymentMethod: "counter" });
       const stored = await rawOrder(cafe, first.order.id);
-      assert.equal(stored.payment_status, "counter");
+      assert.equal(stored.payment_status, "unpaid", "choosing the counter is not paying");
       assert.equal(stored.payment_method, "counter");
+      assert.equal(stored.paid_at ?? null, null);
     });
 
     await t.test("a guest cannot confirm a payment", async () => {
@@ -318,7 +319,8 @@ test("a payment the café already confirmed cannot be downgraded by the guest", 
     const fresh = await created(cafe, crypto.randomUUID(), AUTH);
     const allowed = await runStatement(fresh.order.id);
     assert.equal(allowed.changes, 1, "an unpaid ticket still takes the counter choice");
-    assert.equal(allowed.order.payment_status, "counter");
+    assert.equal(allowed.order.payment_status, "unpaid", "and stays owed until staff take the money");
+    assert.equal(allowed.order.payment_method, "counter");
   } finally {
     await clean(cafe, AUTH);
   }

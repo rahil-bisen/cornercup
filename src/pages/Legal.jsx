@@ -132,7 +132,8 @@ function pagesFor(details, online) {
             <p>
               Payments are processed by our payment gateway. We never see or store your card, UPI PIN or
               bank credentials. An order is only treated as paid once the gateway confirms the payment to
-              us.
+              us. You can also choose to pay at the counter; that order is treated as paid once our staff
+              confirm they have received the payment.
             </p>
           ) : (
             <p>
@@ -170,7 +171,9 @@ function pagesFor(details, online) {
           <p>
             We do not ask for your name, email, phone number or address to place an order, and we never
             receive your card number or UPI PIN.
-            {online ? " Those stay with the payment gateway and your bank." : ""}
+            {online
+              ? " Those stay with the payment gateway and your bank. When you pay online, the gateway may ask for your phone number or email to process the payment, under its own privacy policy."
+              : ""}
           </p>
           <h2>Payments</h2>
           {online ? (
@@ -216,8 +219,9 @@ function pagesFor(details, online) {
           <h2>How refunds are paid</h2>
           {online ? (
             <p>
-              Refunds go back to the original payment method through our payment gateway. We initiate
-              them within 2 working days; your bank typically credits the amount in 5–7 working days.
+              Online payments are refunded to the original payment method through our payment gateway. We
+              initiate them within 2 working days; your bank typically credits the amount in 5–7 working
+              days. Payments made at the counter are refunded at the counter.
             </p>
           ) : (
             <p>
