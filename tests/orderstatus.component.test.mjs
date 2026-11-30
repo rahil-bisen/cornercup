@@ -119,6 +119,7 @@ async function mount(href, respond) {
 
   return {
     calls,
+    container,
     text: () => container.textContent.replace(/\s+/g, " ").trim(),
     unmount: async () => {
       await act(async () => {
@@ -274,5 +275,65 @@ test("live keys show no TEST MODE notice on tracking", async () => {
     assert.doesNotMatch(page.text(), /TEST MODE/);
   } finally {
     await page.unmount();
+  }
+});
+
+test("once Razorpay returns a payment id, Pay and the counter option are gone for good", async () => {
+  const order = { ...ORDER, paymentMethod: "razorpay", paymentStatus: "unpaid", tableId: null, queueNo: 7 };
+  // A stand-in for Razorpay Checkout: opening it completes the payment and calls the page's handler.
+  window.Razorpay = class {
+    constructor(options) {
+      this.options = options;
+    }
+    on() {}
+    open() {
+      setTimeout(() => this.options.handler({ razorpay_payment_id: "pay_1", razorpay_order_id: "order_1", razorpay_signature: "sig" }), 0);
+    }
+  };
+  const page = await mount(`http://localhost/c/paying-cafe/order/ABC123#t=${TOKEN}`, (url) => {
+    if (url.includes("/config")) return reply(CONFIG);
+    if (url.includes("/payment/razorpay/verify")) return reply({ ok: true, paymentStatus: "unpaid" }); // still clearing
+    if (url.includes("/payment/razorpay")) {
+      return reply({ payment: { keyId: "rzp_test_key", razorpayOrderId: "order_1", amount: 5000, currency: "INR", name: "Corner Cup" } });
+    }
+    return reply({ order });
+  });
+  try {
+    await settle();
+    const pay = [...page.container.querySelectorAll("button")].find((b) => /^Pay ₹/.test(b.textContent.trim()));
+    assert.ok(pay, "Pay is offered before paying");
+    await act(async () => {
+      pay.click();
+    });
+    await settle();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await settle();
+    assert.match(page.text(), /Payment received, confirming/);
+    assert.doesNotMatch(page.text(), /Pay ₹/, "no second Pay button");
+    assert.doesNotMatch(page.text(), /pay at the counter instead/i, "no counter option after paying");
+    assert.ok(page.calls.some((c) => c.url.includes("/payment/razorpay/verify")), "the payment was reported to the server");
+  } finally {
+    delete window.Razorpay;
+    await page.unmount();
+  }
+});
+
+test("a confirmed or counter-paid order shows no Pay button", async () => {
+  for (const [slug, paid] of [
+    ["paid-online", { paymentMethod: "razorpay", paymentStatus: "confirmed", paidAt: "2026-11-27T10:30:00.000Z" }],
+    ["paid-counter", { paymentMethod: "counter", paymentStatus: "counter", paidAt: "2026-11-27T10:30:00.000Z" }],
+  ]) {
+    const page = await mount(`http://localhost/c/${slug}/order/ABC123#t=${TOKEN}`, (url) =>
+      url.includes("/config") ? reply(CONFIG) : reply({ order: { ...ORDER, ...paid } })
+    );
+    try {
+      await settle();
+      assert.doesNotMatch(page.text(), /Pay ₹/, slug);
+      assert.doesNotMatch(page.text(), /pay at the counter instead/i, slug);
+    } finally {
+      await page.unmount();
+    }
   }
 });
