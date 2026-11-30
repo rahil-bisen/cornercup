@@ -155,8 +155,8 @@ test("a webhook for a different Razorpay order, amount or currency never settles
     const cases = [
       [{ order_id: "order_someone_else" }, "order-mismatch"],
       [{ amount: ctx.order.totalCents - 100 }, "amount-mismatch"],
-      [{ currency: "USD" }, "amount-mismatch"],
-      [{ currency: undefined }, "amount-mismatch"],
+      [{ currency: "USD" }, "currency-mismatch"],
+      [{ currency: undefined }, "currency-mismatch"],
       [{ status: "authorized" }, "not-captured"],
     ];
     for (const [overrides, reason] of cases) {

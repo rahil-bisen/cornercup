@@ -1,17 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { loadSiteConfig } from "../lib/config.js";
 import { loadRazorpay } from "../lib/razorpay.js";
 import { money } from "../lib/money.js";
 import { gatewayEnabled } from "../lib/payments.js";
 
+export const CONFIRM_POLL_MS = 2500;
+const CONFIRM_POLLS = 24; // about a minute
+
 // This build takes money through Razorpay only — no UPI ID is shown to guests, so nothing can be
 // transferred to a handle the café is not watching. Paying at the counter stays as the offline option.
 export default function PaymentPanel({ order, onUpdated, trackToken }) {
   const [config, setConfig] = useState(null);
   const [busy, setBusy] = useState("");
-  const [awaiting, setAwaiting] = useState(false);
+  // Set the moment Razorpay hands back a payment id. From then on this card never offers Pay or the
+  // counter again: the money has left the guest, and only confirmation is outstanding.
+  const [paidId, setPaidId] = useState("");
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
+
+  // While confirming, re-read the order every 2.5 s for about a minute so it flips to Paid on its own.
+  // The parent's refresh is a new function each render, so it is read through a ref: the timer must
+  // not restart (and its one-minute count reset) every time the order is re-read.
+  const onUpdatedRef = useRef(onUpdated);
+  onUpdatedRef.current = onUpdated;
+  useEffect(() => {
+    if (!paidId) return undefined;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      onUpdatedRef.current();
+      if (polls >= CONFIRM_POLLS) {
+        clearInterval(timer);
+        setSlow(true);
+      }
+    }, CONFIRM_POLL_MS);
+    return () => clearInterval(timer);
+  }, [paidId]);
 
   useEffect(() => {
     let alive = true;
@@ -52,7 +77,8 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
         theme: { color: "#231713" },
         handler: async (response) => {
           setBusy("");
-          setAwaiting(true);
+          setError("");
+          setPaidId((response && response.razorpay_payment_id) || "pending");
           try {
             const result = await api(`/api/orders/${order.id}/payment/razorpay/verify`, {
               method: "POST",
@@ -62,14 +88,10 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
                 razorpay_signature: response && response.razorpay_signature,
               }),
             });
-            if (!result || result.paymentStatus !== "confirmed") {
-              setError("Razorpay is still clearing this payment — the order will update on its own.");
-            }
-          } catch (err) {
-            // A webhook can still land later, so this is a delay notice, not a failure.
-            setError(err.message);
+            void result; // the order itself is the truth; polling picks up the confirmation
+          } catch {
+            // The payment left the guest; a webhook or the owner's re-check can still confirm it.
           } finally {
-            setAwaiting(false);
             onUpdated();
           }
         },
@@ -128,26 +150,32 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
 
       {gateway ? (
         <div className="gateway">
-          {awaiting ? (
-            <div className="checkout-status">
-              <p className="muted small">Checking with Razorpay…</p>
-              <button type="button" className="link-btn" onClick={() => onUpdated()}>
-                Refresh status
-              </button>
+          {paidId ? (
+            <div className="checkout-status" role="status">
+              <p>
+                <strong>Payment received, confirming…</strong>
+              </p>
+              <p className="muted small">
+                {slow
+                  ? "Razorpay is taking longer than usual. Please don't pay again: show this screen to staff if it doesn't update."
+                  : "This updates by itself in a few seconds. Please don't pay again."}
+              </p>
             </div>
           ) : (
-            <button type="button" className="btn primary" onClick={startCheckout} disabled={Boolean(busy)}>
-              {busy === "checkout" ? "Opening checkout…" : `Pay ${money(order.totalCents)}`}
-            </button>
+            <>
+              <button type="button" className="btn primary" onClick={startCheckout} disabled={Boolean(busy)}>
+                {busy === "checkout" ? "Opening checkout…" : `Pay ${money(order.totalCents)}`}
+              </button>
+
+              <p className="muted small center">
+                UPI, cards, netbanking and wallets · the order confirms itself once the payment clears.
+              </p>
+
+              <button type="button" className="link-btn center-self" onClick={payAtCounter} disabled={Boolean(busy)}>
+                {busy === "counter" ? "Saving…" : "I'll pay at the counter instead"}
+              </button>
+            </>
           )}
-
-          <p className="muted small center">
-            UPI, cards, netbanking and wallets · the order confirms itself once the payment clears.
-          </p>
-
-          <button type="button" className="link-btn center-self" onClick={payAtCounter} disabled={Boolean(busy)}>
-            {busy === "counter" ? "Saving…" : "I'll pay at the counter instead"}
-          </button>
         </div>
       ) : (
         <div className="gateway">

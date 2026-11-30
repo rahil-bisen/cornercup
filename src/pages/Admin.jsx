@@ -626,6 +626,23 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     }
   };
 
+  // Asks Razorpay whether this ticket's payment was captured; marks it paid only if Razorpay says so.
+  const recheckPayment = async (id) => {
+    setBusy(id);
+    try {
+      const result = await call(`/api/admin/orders/${id}/recheck`, { method: "POST", body: "{}" });
+      if (result && result.paymentStatus !== "confirmed") {
+        const states = result.states && result.states.length ? result.states.join(", ") : "no payment yet";
+        setError(`Razorpay hasn't confirmed a payment for this order (${states}).`);
+      }
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const cancelOrder = async (id) => {
     if (!window.confirm(`Cancel order #${id}? The guest will see it was cancelled by the café.`)) return;
     await setStatus(id, "cancelled");
@@ -827,6 +844,16 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           Confirm payment
                         </button>
                       )}
+                      {paymentProcessing(order) && (
+                        <button
+                          type="button"
+                          className="btn ghost small-btn"
+                          disabled={busy === order.id}
+                          onClick={() => recheckPayment(order.id)}
+                        >
+                          Re-check payment
+                        </button>
+                      )}
                       {!settled(order) && order.paymentStatus !== "submitted" && (
                         <button
                           type="button"
@@ -891,6 +918,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   );
 }
 
+// The guest opened Razorpay checkout for this ticket (it has a Razorpay order) and it isn't confirmed
+// yet: money may already have left them, so it reads "processing", not "unpaid", and can be re-checked.
+const paymentProcessing = (order) =>
+  order.paymentMethod === "razorpay" && Boolean(order.paymentRef) && order.paymentStatus === "unpaid";
+
 function PaymentChip({ order }) {
   const labels = {
     unpaid: ["Unpaid", "unpaid"],
@@ -900,7 +932,11 @@ function PaymentChip({ order }) {
     failed: ["Payment failed", "unpaid"],
   };
   const owedAtCounter = !settled(order) && order.paymentMethod === "counter" && order.paymentStatus !== "failed";
-  const [label, tone] = owedAtCounter ? ["Pay at counter", "unpaid"] : labels[order.paymentStatus] || labels.unpaid;
+  const [label, tone] = paymentProcessing(order)
+    ? ["Payment processing", "pending"]
+    : owedAtCounter
+      ? ["Pay at counter", "unpaid"]
+      : labels[order.paymentStatus] || labels.unpaid;
 
   return (
     <span className={`pay-chip ${tone}`}>

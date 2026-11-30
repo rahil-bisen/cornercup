@@ -1265,10 +1265,26 @@ export default {
         if (stub.delayMs) {
           await new Promise((resolve) => setTimeout(resolve, Number(stub.delayMs)));
         }
+        // `sequence` answers successive gateway calls in order ({ status, body } each), e.g. a payment
+        // lookup that says "authorized" followed by the capture that says "captured".
+        if (Array.isArray(stub.sequence)) {
+          const step = stub.sequence[Math.min(calls.length - 1, stub.sequence.length - 1)];
+          return new Response(JSON.stringify(step.body ?? {}), {
+            status: step.status ?? 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
         return new Response(JSON.stringify(stub.response === undefined ? { id: `rzp_harness_${calls.length}` } : stub.response), {
           status: stub.status === undefined ? 200 : stub.status,
           headers: { "content-type": "application/json" },
         });
+      };
+
+      // The Worker's console.error lines during this one call, so a test can see what was logged.
+      const logs = [];
+      const realError = console.error;
+      console.error = (...args) => {
+        logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
       };
 
       try {
@@ -1291,9 +1307,10 @@ export default {
         }, target, {
           waitUntil() {},
         });
-        return json({ status: response.status, body: await response.json().catch(() => null), gateway: calls });
+        return json({ status: response.status, body: await response.json().catch(() => null), gateway: calls, logs });
       } finally {
         globalThis.fetch = realFetch;
+        console.error = realError;
       }
     }
 
