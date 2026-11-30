@@ -3,8 +3,7 @@ import { api } from "../lib/api.js";
 import { loadSiteConfig } from "../lib/config.js";
 import { loadRazorpay } from "../lib/razorpay.js";
 import { money } from "../lib/money.js";
-import { gatewayEnabled, paymentTestMode } from "../lib/payments.js";
-import TestModeNotice from "./TestModeNotice.jsx";
+import { gatewayEnabled } from "../lib/payments.js";
 
 // This build takes money through Razorpay only — no UPI ID is shown to guests, so nothing can be
 // transferred to a handle the café is not watching. Paying at the counter stays as the offline option.
@@ -127,7 +126,6 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
         </p>
       </header>
 
-      {paymentTestMode(config) && <TestModeNotice />}
       {gateway ? (
         <div className="gateway">
           {awaiting ? (

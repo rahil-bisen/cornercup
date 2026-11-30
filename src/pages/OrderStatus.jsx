@@ -3,7 +3,9 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { api, cafePath } from "../lib/api.js";
 import { clockTime, money } from "../lib/money.js";
 import PaymentPanel from "../components/PaymentPanel.jsx";
-import { useCafeTitle } from "../lib/config.js";
+import { loadSiteConfig, useCafeTitle } from "../lib/config.js";
+import { paymentTestMode } from "../lib/payments.js";
+import TestModeNotice from "../components/TestModeNotice.jsx";
 import { hasDailyNumber, orderLabel } from "../lib/orderNumber.js";
 
 // A guest watching their ticket polls less often than staff need to: fifteen seconds is well inside
@@ -75,6 +77,7 @@ export default function OrderStatus() {
   const { tableId, orderId } = useParams();
   const location = useLocation();
   const [order, setOrder] = useState(null);
+  const [testMode, setTestMode] = useState(false);
   const [error, setError] = useState("");
   // The order carries the café's name, so this page titles its tab without fetching the café config.
   useCafeTitle(order && order.cafeName ? { cafe: { name: order.cafeName } } : null, order ? `Order ${orderLabel(order)}` : "");
@@ -97,6 +100,22 @@ export default function OrderStatus() {
 
   // A served or cancelled order will not change again, so there is nothing left to poll for.
   const finished = Boolean(order) && (order.status === "served" || order.status === "cancelled");
+
+  // Only an online (Razorpay) order needs the café config, to say "TEST MODE" while test keys are on;
+  // a counter order never fetches it.
+  const online = Boolean(order) && order.paymentMethod === "razorpay";
+  useEffect(() => {
+    if (!online) return undefined;
+    let cancelled = false;
+    loadSiteConfig()
+      .then((config) => {
+        if (!cancelled) setTestMode(paymentTestMode(config));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [online]);
 
   useEffect(() => {
     let cancelled = false;
@@ -208,6 +227,7 @@ export default function OrderStatus() {
 
   return (
     <main className="page-narrow status-page">
+      {testMode && <TestModeNotice />}
       <header className="receipt-head">
         <h1>{heading}</h1>
         <p className="muted">
