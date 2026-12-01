@@ -14,7 +14,9 @@ import { hasDailyNumber, orderLabel } from "../lib/orderNumber.js";
 const ORDER_POLL_MS = 15 * 1000;
 
 // Pickup orders are collected, table orders are delivered, so the wording follows the order kind.
-function stepsFor(pickup) {
+// `instant`: everything in the order is handed over straight away and it was paid online, so it went
+// to served the moment the payment arrived; the guest just needs to come and get it.
+function stepsFor(pickup, instant = false) {
   return [
     { key: "new", title: "Received", detail: "The kitchen has your ticket." },
     {
@@ -26,7 +28,13 @@ function stepsFor(pickup) {
     {
       key: "served",
       title: pickup ? "Collected" : "Served",
-      detail: pickup ? "Enjoy — see you again soon." : "Enjoy your order.",
+      detail: instant
+        ? pickup
+          ? "It's ready now — collect your order at the counter."
+          : "It's ready now — collect your order, or staff will bring it over."
+        : pickup
+          ? "Enjoy — see you again soon."
+          : "Enjoy your order.",
     },
   ];
 }
@@ -43,6 +51,7 @@ function headingFor(order, pickup) {
   if (order.status === "cancelled") return "Order cancelled";
   if (order.status === "preparing") return "Being prepared";
   if (order.status === "ready") return pickup ? "Ready to collect" : "Your order is ready";
+  if (order.status === "served" && order.autoAdvanced) return "Collect your order";
   if (order.status === "served") return pickup ? "Collected" : "Served";
   return "Thanks — your order is in!";
 }
@@ -215,7 +224,7 @@ export default function OrderStatus() {
 
   const cancelled = order.status === "cancelled";
   const pickup = !order.tableId;
-  const steps = stepsFor(pickup);
+  const steps = stepsFor(pickup, order.status === "served" && Boolean(order.autoAdvanced));
   const heading = headingFor(order, pickup);
   const currentIndex = Math.max(
     0,

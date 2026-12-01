@@ -219,3 +219,28 @@ test("board wording: Served as the last step, honest payment labels and refresh 
     await page.unmount();
   }
 });
+
+test("an online payment landing on an order already on the board gets the alert and an Auto tag", async () => {
+  let current = [order("G1", { paymentMethod: "razorpay", paymentRef: "order_rzp_g1" })];
+  const page = await mount("gateway-paid", {
+    config: async () => json(configFor("gateway-paid", true)),
+    orders: () => current,
+  });
+  try {
+    await page.flush();
+    assert.equal(page.container.querySelector(".order-card.is-new"), null, "no alert while it is unpaid");
+    current = [
+      order("G1", { paymentMethod: "razorpay", paymentRef: "order_rzp_g1", paymentStatus: "confirmed", status: "preparing", autoAdvanced: true }),
+    ];
+    await act(async () => {
+      window.document.dispatchEvent(new window.Event("visibilitychange"));
+    });
+    await page.flush();
+    assert.match(page.text(), /1 new order/, "the payment arriving is announced like a new order");
+    const card = page.container.querySelector(".order-card.is-new");
+    assert.ok(card, "the paid card is highlighted");
+    assert.ok(card.querySelector(".auto-tag"), "it carries the Auto tag");
+  } finally {
+    await page.unmount();
+  }
+});
