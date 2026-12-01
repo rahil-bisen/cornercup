@@ -4,7 +4,6 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./styles.css";
 
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
-import DefaultCafe from "./pages/DefaultCafe.jsx";
 import Landing from "./pages/Landing.jsx";
 import Menu from "./pages/Menu.jsx";
 import OrderStatus from "./pages/OrderStatus.jsx";
@@ -12,6 +11,8 @@ import Legal from "./pages/Legal.jsx";
 
 // The staff screens (and the QR-code library only they use) load when they are opened, so a guest on a
 // slow phone connection downloads just the menu, cart and tracking code.
+// The CornerQR homepage (and its stylesheet) is for the bare domain only, so it loads the same way.
+const Home = lazy(() => import("./pages/Home.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const Operator = lazy(() => import("./pages/Operator.jsx"));
 
@@ -49,7 +50,14 @@ createRoot(document.getElementById("root")).render(
     <BrowserRouter>
       <StartupNotice />
       <Routes>
-        <Route path="/" element={<DefaultCafe />} />
+        <Route
+          path="/"
+          element={
+            <StaffScreen>
+              <Home />
+            </StaffScreen>
+          }
+        />
         <Route
           path="/operator"
           element={
