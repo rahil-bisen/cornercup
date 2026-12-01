@@ -1184,7 +1184,7 @@ function inProgressResponse() {
 // The shape getOrder() returns, so a replay and a first response look identical to the browser.
 async function orderPayload(env, cafe, orderId) {
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.queue_no, o.created_at, t.number AS table_number " +
+    "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(orderId, cafe.id)
@@ -1211,6 +1211,7 @@ async function orderPayload(env, cafe, orderId) {
     totalCents: order.total_cents,
     paymentMethod: order.payment_method || "counter",
     paymentStatus: order.payment_status || "unpaid",
+    autoAdvanced: Boolean(order.auto_advanced),
     createdAt: order.created_at,
     items: (items || []).map((item) => ({
       name: item.name,
@@ -1410,7 +1411,7 @@ async function createOrder(request, env, cafe) {
   const ids = [...normalized.wanted.keys()];
   const placeholders = ids.map(() => "?").join(",");
   const { results: menuRows } = await env.DB.prepare(
-    `SELECT id, name, emoji, price_cents, available FROM menu_items WHERE id IN (${placeholders}) AND cafe_id = ?`
+    `SELECT id, name, emoji, price_cents, available, serve_instantly FROM menu_items WHERE id IN (${placeholders}) AND cafe_id = ?`
   )
     .bind(...ids, cafe.id)
     .all();
@@ -1477,6 +1478,7 @@ async function createOrder(request, env, cafe) {
         priceCents: row.price_cents,
         qty: normalized.wanted.get(row.id),
         note: normalized.notes.get(row.id) || "",
+        serveInstantly: Boolean(row.serve_instantly),
       })),
     });
 
@@ -1648,7 +1650,7 @@ async function getOrder(request, env, cafe, id) {
 
   // The guest sees the café-facing table number, not the internal row id.
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.created_at, t.number AS table_number " +
+    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(id, cafe.id)
@@ -1677,6 +1679,7 @@ async function getOrder(request, env, cafe, id) {
       paymentMethod: order.payment_method || "counter",
       paymentStatus: order.payment_status || "unpaid",
       paidAt: order.paid_at,
+      autoAdvanced: Boolean(order.auto_advanced),
       createdAt: order.created_at,
       items: items.map((item) => ({
         name: item.name,
@@ -2073,11 +2076,22 @@ async function adminRecheckPayment(request, env, cafe, id) {
 // late event is a no-op (so the owner alert fires once), and a payment that lands after staff already
 // took cash at the counter never rewrites that record. That case is logged so the owner can refund.
 const AWAITING_PAYMENT_SQL = "payment_status IN ('unpaid', 'submitted', 'failed')";
+// The status a paid 'new' ticket moves to: 'served' when every line is "serve instantly" (nothing to
+// prepare), otherwise 'preparing'.
+const ALL_INSTANT_SQL =
+  "CASE WHEN EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.serve_instantly = 0) " +
+  "THEN 'preparing' ELSE 'served' END";
 
 async function markRazorpayPaid(env, cafe, orderId, razorpayOrderId, paymentId, ctx) {
   const now = new Date().toISOString();
+  // The same statement moves a still-'new' ticket on, since the money has arrived: to 'served' when
+  // every line is "serve instantly", otherwise to 'preparing'. SQLite evaluates every SET expression
+  // against the row as it was, so the CASEs see the old status. A ticket staff already moved, or
+  // cancelled, keeps its status; the payment guard makes a second confirmation change nothing at all.
   const result = await env.DB.prepare(
-    "UPDATE orders SET payment_status = 'confirmed', payment_method = 'razorpay', payment_txn = ?, paid_at = ?, updated_at = ? " +
+    "UPDATE orders SET payment_status = 'confirmed', payment_method = 'razorpay', payment_txn = ?, paid_at = ?, updated_at = ?, " +
+      `status = CASE WHEN status = 'new' THEN (${ALL_INSTANT_SQL}) ELSE status END, ` +
+      "auto_advanced = CASE WHEN status = 'new' THEN 1 ELSE auto_advanced END " +
       `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND ${AWAITING_PAYMENT_SQL}`
   )
     .bind(paymentId, now, now, orderId, cafe.id, razorpayOrderId)
@@ -3505,7 +3519,7 @@ async function adminOrders(env, cafe) {
   // The 24-hour window keeps the board tidy, but an order still sitting in "new" from last night
   // must not disappear from the kitchen just because the clock rolled over.
   const { results: orders } = await env.DB.prepare(
-    "SELECT id, table_id, table_label, note, status, total_cents, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
+    "SELECT id, table_id, table_label, note, status, total_cents, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -3575,6 +3589,7 @@ async function adminOrders(env, cafe) {
       paymentRef: order.payment_ref,
       paymentTxn: order.payment_txn,
       paidAt: order.paid_at,
+      autoAdvanced: Boolean(order.auto_advanced),
       createdAt: order.created_at,
       updatedAt: order.updated_at,
       items: grouped.get(order.id) || [],
@@ -4002,7 +4017,7 @@ function parseDiet(value) {
 
 async function adminMenu(env, cafe) {
   const { results } = await env.DB.prepare(
-    "SELECT id, category, name, description, price_cents, emoji, available, diet, image_key, image_updated_at FROM menu_items WHERE cafe_id = ? ORDER BY sort ASC, name ASC"
+    "SELECT id, category, name, description, price_cents, emoji, available, diet, serve_instantly, image_key, image_updated_at FROM menu_items WHERE cafe_id = ? ORDER BY sort ASC, name ASC"
   )
     .bind(cafe.id)
     .all();
@@ -4019,6 +4034,7 @@ async function adminMenu(env, cafe) {
       diet: dietOf(row.diet),
       imageUrl: itemImageUrl(cafe, row.id, row.image_key, row.image_updated_at),
       hasCustomImage: Boolean(row.image_key),
+      serveInstantly: Boolean(row.serve_instantly),
     })),
   });
 }
@@ -4040,6 +4056,9 @@ async function adminCreateItem(request, env, cafe) {
 
   if (!name) return json({ error: "Give the item a name." }, 400);
   if (!diet.ok) return json({ error: "Choose veg, non-veg or egg." }, 400);
+  if (body.serveInstantly !== undefined && typeof body.serveInstantly !== "boolean") {
+    return json({ error: "Serve instantly must be true or false." }, 400);
+  }
   if (!Number.isFinite(priceCents) || priceCents <= 0 || priceCents > 100000) {
     return json({ error: "Enter a price greater than zero." }, 400);
   }
@@ -4048,9 +4067,9 @@ async function adminCreateItem(request, env, cafe) {
     .bind(cafe.id)
     .first();
   const result = await env.DB.prepare(
-    "INSERT INTO menu_items (cafe_id, category, name, description, price_cents, emoji, available, sort, diet) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO menu_items (cafe_id, category, name, description, price_cents, emoji, available, sort, diet, serve_instantly) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)"
   )
-    .bind(cafe.id, category, name, description, priceCents, emoji, (max ? max.value : 0) + 10, diet.diet)
+    .bind(cafe.id, category, name, description, priceCents, emoji, (max ? max.value : 0) + 10, diet.diet, body.serveInstantly ? 1 : 0)
     .run();
 
   return json({ id: result.meta ? result.meta.last_row_id : null }, 201);
@@ -4064,6 +4083,7 @@ const EDITABLE_MENU_FIELDS = new Set([
   "available",
   "priceCents",
   "diet",
+  "serveInstantly",
 ]);
 
 async function adminUpdateItem(request, env, cafe, id) {
@@ -4088,7 +4108,7 @@ async function adminUpdateItem(request, env, cafe, id) {
   // Resolve the current row once, before applying anything. The item must belong to this café, and a
   // PATCH that touches nothing is still a no-op rather than a created row.
   const existing = await env.DB.prepare(
-    "SELECT id, category, name, description, price_cents, emoji, available, diet FROM menu_items WHERE id = ? AND cafe_id = ?"
+    "SELECT id, category, name, description, price_cents, emoji, available, diet, serve_instantly FROM menu_items WHERE id = ? AND cafe_id = ?"
   )
     .bind(id, cafe.id)
     .first();
@@ -4103,6 +4123,7 @@ async function adminUpdateItem(request, env, cafe, id) {
     available: Boolean(existing.available),
     priceCents: existing.price_cents,
     diet: dietOf(existing.diet),
+    serveInstantly: Boolean(existing.serve_instantly),
   };
 
   // Types are checked, not coerced: a number where text belongs, or text where a price belongs, is a
@@ -4180,6 +4201,13 @@ async function adminUpdateItem(request, env, cafe, id) {
     if (!diet.ok) return json({ error: "Choose veg, non-veg or egg." }, 400);
     next.diet = diet.diet;
   }
+  if ("serveInstantly" in body) {
+    touched = true;
+    if (typeof body.serveInstantly !== "boolean") {
+      return json({ error: "Serve instantly must be true or false." }, 400);
+    }
+    next.serveInstantly = body.serveInstantly;
+  }
 
   // A PATCH that carries no supported field would rewrite the row with its own current values and
   // report success; that hides a client bug. Only an explicit availability-only toggle (or any other
@@ -4187,9 +4215,9 @@ async function adminUpdateItem(request, env, cafe, id) {
   if (!touched) return json({ error: "Nothing to update." }, 400);
 
   const result = await env.DB.prepare(
-    "UPDATE menu_items SET category = ?, name = ?, description = ?, price_cents = ?, emoji = ?, available = ?, diet = ? WHERE id = ? AND cafe_id = ?"
+    "UPDATE menu_items SET category = ?, name = ?, description = ?, price_cents = ?, emoji = ?, available = ?, diet = ?, serve_instantly = ? WHERE id = ? AND cafe_id = ?"
   )
-    .bind(next.category, next.name, next.description, next.priceCents, next.emoji, next.available ? 1 : 0, next.diet, id, cafe.id)
+    .bind(next.category, next.name, next.description, next.priceCents, next.emoji, next.available ? 1 : 0, next.diet, next.serveInstantly ? 1 : 0, id, cafe.id)
     .run();
 
   if (!result.meta || !result.meta.changes) return json({ error: "Item not found." }, 404);

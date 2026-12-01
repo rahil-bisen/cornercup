@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -230,6 +230,14 @@ export const MIGRATIONS = [
   // NULL on every order that already exists, which keeps whatever it showed before (a counter queue
   // number, or the random code for a dine-in order). Nothing is backfilled.
   "ALTER TABLE orders ADD COLUMN business_date TEXT",
+  // "Serve instantly": an item handed over at once (a bottled drink, a pastry from the case). Copied
+  // onto each order line when the order is placed, so a later menu edit never changes an old order.
+  // Off (0) for every existing item and line.
+  "ALTER TABLE menu_items ADD COLUMN serve_instantly INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE order_items ADD COLUMN serve_instantly INTEGER NOT NULL DEFAULT 0",
+  // 1 when the order's status was moved automatically because it was paid online (the board shows
+  // "Auto"). 0 for every existing order.
+  "ALTER TABLE orders ADD COLUMN auto_advanced INTEGER NOT NULL DEFAULT 0",
 
   // Stage 17B. A second factor for the local owner password. One row per café; the secret is stored
   // only as AES-256-GCM ciphertext (`secret_enc`), and `confirmed_at` is what makes the factor
