@@ -4,7 +4,14 @@
   "main": "worker/index.js",
   "compatibility_date": "2025-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
+  // The only public address is the custom domain below (site.json). workers_dev and preview URLs stay
+  // off so a deploy can never switch the old corner-cup.<account>.workers.dev address back on.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "cornerqr.in", "custom_domain": true },
+    { "pattern": "www.cornerqr.in", "custom_domain": true }
+  ],
   // Argon2id ships two small pre-compiled modules. workerd never compiles wasm from bytes, so the
   // binaries are imported statically and instantiated with the application's own memory.
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],

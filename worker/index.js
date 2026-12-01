@@ -2,10 +2,17 @@ import { ensureDb } from "./db.js";
 import { handleApi } from "./api.js";
 import { json, withSecurityHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
+import site from "../site.json" with { type: "json" };
+
+// One public address: www.<site> answers with a permanent redirect to the same path on the bare host,
+// so guests, cookies and sessions all live on one origin.
+const SITE_URL = site.siteUrl.replace(/\/+$/, "");
+const WWW_HOST = `www.${new URL(SITE_URL).hostname}`;
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.hostname === WWW_HOST) return Response.redirect(`${SITE_URL}${url.pathname}${url.search}`, 301);
 
     if (url.pathname.startsWith("/api/")) {
       if (!env.DB) {
