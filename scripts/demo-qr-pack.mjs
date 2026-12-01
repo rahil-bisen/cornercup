@@ -1,22 +1,25 @@
 #!/usr/bin/env node
-// Printable table QR codes for the sales-demo café (scripts/demo-cafe.mjs).
+// Printable QR codes, on the public address in site.json (https://cornerqr.in).
 //
-//   node scripts/demo-qr-pack.mjs
-//   node scripts/demo-qr-pack.mjs --origin https://your-domain.example
+//   node scripts/demo-qr-pack.mjs                          the sales-demo café (scripts/demo-cafe.mjs)
+//   node scripts/demo-qr-pack.mjs --cafes qr-pack/cafes.json   every café listed in that file
+//   add --origin https://other.example to point somewhere else
 //
-// Output: qr-pack/demo/table-01.png … table-06.png and qr-pack/demo/chai-kona-table-qr-codes.pdf, an A4
-// sheet with two labelled codes per page, drawn as vector modules so they print sharp at any size.
+// Output per café: PNGs plus an A4 PDF with two labelled codes per page, drawn as vector modules so they
+// print sharp at any size. The demo goes to qr-pack/demo/, a listed café to qr-pack/<slug>/.
 //
-// The codes point at /c/<demo slug>/t/<table number>. Guests reach a table by its number, so these stay
-// valid across every demo reset.
+// A table café gets /c/<slug>/t/<n> for each table; a counter café gets one /c/<slug>/menu code. Guests
+// reach a table by its number, so the codes stay valid across menu changes and demo resets.
 
 import QRCode from "qrcode";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DEMO_CAFE, DEMO_SLUG, DEMO_TABLES } from "./demo-cafe.mjs";
 
-const DEFAULT_ORIGIN = "https://corner-cup.rahilbisen8.workers.dev";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_ORIGIN = JSON.parse(readFileSync(path.join(ROOT, "site.json"), "utf8")).siteUrl;
 
 const argv = process.argv.slice(2);
 const originAt = argv.indexOf("--origin");
@@ -26,17 +29,31 @@ if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(ORIGIN)) {
   process.exit(1);
 }
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(ROOT, "qr-pack", "demo");
-const CAFE_URL = `${ORIGIN}/c/${DEMO_SLUG}`;
+const cafesAt = argv.indexOf("--cafes");
+// [{ slug, name, mode: "tables" | "counter", tables: [numbers] }]
+const cafes =
+  cafesAt === -1
+    ? [{ slug: DEMO_SLUG, name: DEMO_CAFE.name, mode: "tables", tables: DEMO_TABLES.map((t) => t.number), out: "demo" }]
+    : JSON.parse(readFileSync(path.resolve(argv[cafesAt + 1]), "utf8"));
 
-const entries = DEMO_TABLES.map(({ number, seats }) => ({
-  file: `table-${String(number).padStart(2, "0")}.png`,
-  title: `Table ${number}`,
-  subtitle: `${seats} seats`,
-  url: `${CAFE_URL}/t/${number}`,
-}));
+function entriesFor(cafe) {
+  const base = `${ORIGIN}/c/${cafe.slug}`;
+  if (cafe.mode === "counter" || !cafe.tables || cafe.tables.length === 0) {
+    return [{ file: "counter-menu.png", title: "Order here", url: `${base}/menu` }];
+  }
+  return cafe.tables.map((number) => ({
+    file: `table-${String(number).padStart(2, "0")}.png`,
+    title: `Table ${number}`,
+    url: `${base}/t/${number}`,
+  }));
+}
 
+for (const cafe of cafes) {
+  await writePack(cafe, entriesFor(cafe));
+}
+
+async function writePack(cafe, entries) {
+const OUT = path.join(ROOT, "qr-pack", cafe.out || cafe.slug);
 await mkdir(OUT, { recursive: true });
 for (const entry of entries) {
   await QRCode.toFile(path.join(OUT, entry.file), entry.url, {
@@ -100,7 +117,7 @@ function pageContent(pageEntries) {
   pageEntries.forEach((entry, index) => {
     const top = PAGE_H - MARGIN - index * half;
     out += "0 0 0 rg\n";
-    out += centred("F2", 22, top - 40, DEMO_CAFE.name);
+    out += centred("F2", 22, top - 40, cafe.name);
     out += centred("F1", 12, top - 60, "Scan to see the menu and order from your phone");
 
     const qrSize = 210;
@@ -158,7 +175,7 @@ pdf += `xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n`;
 for (let index = 1; index <= bodies.length; index += 1) pdf += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
 pdf += `trailer\n<< /Size ${bodies.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
-const pdfPath = path.join(OUT, `${DEMO_SLUG}-table-qr-codes.pdf`);
+const pdfPath = path.join(OUT, `${cafe.slug}-qr-codes.pdf`);
 await writeFile(pdfPath, Buffer.from(pdf, "latin1"));
-console.log(`pdf  ${path.relative(ROOT, pdfPath)}`);
-console.log(`\nCodes point at ${CAFE_URL}/t/1 … /t/${DEMO_TABLES.length}. Print the PDF.`);
+console.log(`pdf  ${path.relative(ROOT, pdfPath)}  (${entries.map((e) => e.url).join(", ")})`);
+}
