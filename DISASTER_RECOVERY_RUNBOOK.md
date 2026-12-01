@@ -254,16 +254,18 @@ If exposure is suspected, rotate first and accept the session/tracking loss — 
 
 ## 5. DNS and routing considerations
 
-**Current state: there is no DNS to repair.** No `routes` and no `custom_domains` exist in any Wrangler config,
-so every deployment is reachable only at its `workers.dev` hostname derived from the Worker name.
+**Current state:** production (`corner-cup`) is served only at **`https://cornerqr.in`**: `wrangler.jsonc`
+declares `cornerqr.in` and `www.cornerqr.in` as custom domains (`custom_domain: true`), with `workers_dev` and
+`preview_urls` off. The custom domains are re-attached on every deploy; `www` is redirected to the bare host
+by the Worker. Staging (`corner-cup-staging`) is still reachable only at its `workers.dev` hostname.
 
 | Scenario | What to do |
 |---|---|
-| Worker redeployed under the same name | Nothing. The `workers.dev` URL is unchanged. |
+| Worker redeployed under the same name | Nothing. The custom domains (production) or `workers.dev` URL (staging) are unchanged. |
 | Worker deleted, then recreated with the same name | URL returns once the first deployment is live; propagation is seconds. |
 | Worker recreated under a different name | The public origin changes. Update `WORKOS_REDIRECT_URI` (Worker secret **and** WorkOS dashboard) and any Razorpay webhook URLs, or managed sign-in and payments silently fail. |
-| `workers.dev` disabled at account level (`workers_dev: false`) | Re-enable it in the dashboard, or add a route/custom domain — but the config has neither, so nothing will serve until one exists. |
-| Custom domain added later | It becomes infrastructure this runbook does not yet cover: re-point the DNS record, confirm the certificate is active, then verify the same origin is registered at WorkOS/Razorpay. Update this runbook at the same time. |
+| `cornerqr.in` not answering | Check the zone is still active on the Cloudflare account and the custom domains are listed under the Worker (Settings → Domains & Routes); `wrangler deploy` re-attaches them. Production has no `workers.dev` fallback by design. |
+| Public address changes again | Change `site.json` and the `routes` in `wrangler.jsonc`, regenerate the QR packs (`node scripts/demo-qr-pack.mjs --cafes qr-pack/cafes.json`), and re-register the new origin at Razorpay (webhooks) and WorkOS (`WORKOS_REDIRECT_URI`). |
 | Cached SPA assets look stale after recovery | Static assets are content-hashed by Vite; `index.html` is the only mutable file. A hard reload resolves it. Do not "fix" it with cache headers during an incident. |
 
 Routing invariants worth checking after any recovery:
