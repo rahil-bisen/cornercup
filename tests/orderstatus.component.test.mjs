@@ -151,6 +151,8 @@ test("a link with no fragment shows the not-found card and sends no request", as
     assert.equal(page.calls.length, 0, "no request is made without a token");
     assert.match(page.text(), /Order not found/, "it does not spin forever");
     assert.match(page.text(), /missing its tracking code/);
+    assert.match(page.text(), /don't pay again/, "a guest back from Cashfree's return_url is told not to pay again");
+    assert.ok(!/Pay ₹|by UPI/.test(page.text()), "and is never offered Pay");
     assert.ok(!page.text().includes("Masala Chai"), "no order detail is shown");
     assert.ok(!page.text().includes("₹50.00"));
   } finally {
@@ -348,6 +350,73 @@ test("an all-instant order paid online shows Served and asks the guest to collec
     assert.match(page.text(), /Collect your order/);
     assert.match(page.text(), /collect your order at the counter/i);
     assert.doesNotMatch(page.text(), /Pay ₹/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+// --- Cashfree: back from the UPI app (or a reload) never offers Pay for a payment in flight ---------
+
+const CF_CONFIG = { ...CONFIG, payments: { provider: "cashfree", gateway: true, mode: "sandbox", testMode: true } };
+const CF_ORDER = { ...ORDER, paymentMethod: "cashfree", paymentStatus: "unpaid" };
+
+test("Cashfree: reopening the order page after paying confirms first and never shows Pay", async () => {
+  let verified = false;
+  const page = await mount(`http://localhost/c/cf-cafe/t/1/order/ABC123#t=${TOKEN}`, (url) => {
+    if (url.includes("/config")) return reply(CF_CONFIG);
+    if (url.includes("/payment/cashfree/verify")) {
+      verified = true;
+      return reply({ ok: true, paymentStatus: "unpaid", state: "PENDING" });
+    }
+    return reply({ order: CF_ORDER });
+  });
+  try {
+    await settle();
+    assert.match(page.text(), /Confirming your payment/);
+    assert.doesNotMatch(page.text(), /Pay ₹/, "no Pay button while the payment is being confirmed");
+    assert.equal(verified, true, "the page asked our Worker for the real status");
+    assert.equal(
+      page.calls.some((c) => c.url.endsWith("/payment/cashfree") && c.method === "POST"),
+      false,
+      "opening the page never starts a payment"
+    );
+    assert.ok(page.calls.every((c) => !c.url.includes("?")), "nothing is read from or put in a query string");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("Cashfree: when the Worker confirms the payment, the page shows it as paid", async () => {
+  let paid = false;
+  const page = await mount(`http://localhost/c/cf-cafe/order/ABC123#t=${TOKEN}`, (url) => {
+    if (url.includes("/config")) return reply(CF_CONFIG);
+    if (url.includes("/payment/cashfree/verify")) {
+      paid = true;
+      return reply({ ok: true, paymentStatus: "confirmed" });
+    }
+    return reply({ order: paid ? { ...CF_ORDER, paymentMethod: "upi", paymentStatus: "confirmed", paidAt: "2026-12-02T10:00:00.000Z" } : CF_ORDER });
+  });
+  try {
+    await settle();
+    await settle();
+    assert.doesNotMatch(page.text(), /Pay ₹/);
+    assert.doesNotMatch(page.text(), /Confirming your payment/);
+    assert.match(page.text(), /Paid/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("Cashfree: a checkout opened but never paid offers Pay again (same Cashfree order on the server)", async () => {
+  const page = await mount(`http://localhost/c/cf-cafe/order/ABC123#t=${TOKEN}`, (url) => {
+    if (url.includes("/config")) return reply(CF_CONFIG);
+    if (url.includes("/payment/cashfree/verify")) return reply({ ok: true, paymentStatus: "unpaid", state: "NOT_ATTEMPTED" });
+    return reply({ order: CF_ORDER });
+  });
+  try {
+    await settle();
+    assert.match(page.text(), /by UPI/);
+    assert.doesNotMatch(page.text(), /Confirming your payment/);
   } finally {
     await page.unmount();
   }

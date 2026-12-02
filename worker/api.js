@@ -2288,7 +2288,7 @@ async function razorpayWebhook(request, env, cafe, ctx) {
 // payment_ref with payment_method 'cashfree' while it waits; once paid, payment_method records how it
 // was paid ("upi"). The browser is never trusted: every confirmation comes from Cashfree's API.
 
-const CASHFREE_ORDER_COLUMNS = "id, table_label, status, total_cents, payment_status, payment_method, payment_ref";
+const CASHFREE_ORDER_COLUMNS = "id, table_id, table_label, status, total_cents, payment_status, payment_method, payment_ref";
 
 function cashfreePaymentPayload(env, order, sessionId) {
   return {
@@ -2302,6 +2302,11 @@ function cashfreePaymentPayload(env, order, sessionId) {
   };
 }
 
+// The browser goes straight to its order page on this answer, and never opens a second checkout.
+function alreadyPaid() {
+  return json({ error: "This order is already paid.", status: "paid", code: "paid", paymentStatus: "confirmed" }, 409);
+}
+
 // The checkout session for a Cashfree order that already exists (a retry, a reopened page, or a create
 // that lost a race). A paid one settles here instead of being paid twice.
 async function existingCashfreeSession(env, cafe, order) {
@@ -2313,7 +2318,9 @@ async function existingCashfreeSession(env, cafe, order) {
   }
   if (found.data.order_status === "PAID") {
     const result = await settleCashfreeOrder(env, cafe, { ...order, payment_ref: order.payment_ref || order.id, payment_method: "cashfree" }, null, "create");
-    return json({ error: "This order is already paid.", paymentStatus: result.status }, 409);
+    return result.status === "confirmed"
+      ? alreadyPaid()
+      : json({ error: "This order is already paid.", paymentStatus: result.status }, 409);
   }
   if (found.data.order_status !== "ACTIVE" || !found.data.payment_session_id) {
     return json({ error: "This payment link has expired. Please pay at the counter." }, 409);
@@ -2345,7 +2352,7 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`).bind(id, cafe.id).first();
   const unpayable = (order) => {
     if (!order) return json({ error: "We couldn't find that order." }, 404);
-    if (order.payment_status === "confirmed") return json({ error: "This order is already paid." }, 409);
+    if (order.payment_status === "confirmed") return alreadyPaid();
     if (order.status === "cancelled") return json({ error: "This order was cancelled by the café." }, 409);
     if (order.payment_method === "cashfree" && order.payment_ref) return existingCashfreeSession(env, cafe, order);
     return null;

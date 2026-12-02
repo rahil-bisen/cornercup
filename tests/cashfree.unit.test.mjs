@@ -48,6 +48,8 @@ test("the create-order body restricts payment to UPI, server-side, for the exact
   assert.equal(body.order_meta.notify_url, "https://cornerqr.in/api/cafes/corner/cashfree/webhook");
   assert.equal(body.order_meta.return_url, "https://cornerqr.in/c/corner/order/AB12CD");
   assert.equal(body.order_meta.return_url.includes("#"), false, "no tracking token goes to Cashfree");
+  const atTable = cashfreeOrderBody({ order: { id: "AB12CD", table_id: 7, total_cents: 1999 }, slug: "corner", phone: "9876543210", origin: "https://cornerqr.in" });
+  assert.equal(atTable.order_meta.return_url, "https://cornerqr.in/c/corner/t/7/order/AB12CD", "a table order returns to its table's order page");
   assert.match(body.customer_details.customer_id, /^[A-Za-z0-9]{3,50}$/);
   assert.equal(body.customer_details.customer_phone, "9876543210");
 });

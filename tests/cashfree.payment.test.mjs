@@ -2,6 +2,7 @@
 // and test-only keys. An order is marked paid only when Cashfree's own API reports a SUCCESS payment for
 // exactly the amount owed; webhooks must be signed and fresh; duplicates and late failures change nothing;
 // and with Cashfree on, the Razorpay routes refuse to run.
+import http from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signCashfreeWebhook } from "../worker/cashfree.js";
@@ -350,5 +351,104 @@ test("with Cashfree on, the Razorpay routes and webhook refuse to run", { skip }
     assert.equal(cf.status, 503);
   } finally {
     await clean(ctx);
+  }
+});
+
+/* ------------------------------------------- never pay twice (return from the UPI app) */
+
+const createAgain = (ctx, gateway, extra = {}) =>
+  probe({
+    path: `/api/cafes/${ctx.cafe.slug}/orders/${ctx.order.id}/payment/cashfree`,
+    headers: { "x-order-token": ctx.trackToken },
+    body: { phone: "9876543210" },
+    gateway,
+    ...extra,
+  });
+const cashfreeOrder = (ctx, over = {}) => ({
+  order_id: ctx.order.id,
+  order_amount: rupeesOf(ctx.order.totalCents),
+  payment_session_id: "session_reused",
+  order_status: "ACTIVE",
+  ...over,
+});
+
+test("Pay on an order already paid answers 409 {status: paid} and never calls Cashfree", { skip }, async () => {
+  const ctx = await payable();
+  try {
+    const settled = await verify(ctx, [payment(ctx)]);
+    assert.equal(settled.body.paymentStatus, "confirmed");
+    const again = await createAgain(ctx, { response: cashfreeOrder(ctx) });
+    assert.equal(again.status, 409);
+    assert.equal(again.body.status, "paid");
+    assert.equal(again.body.code, "paid");
+    assert.equal(again.gateway.length, 0, "no Cashfree call at all");
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("Pay after the guest already paid in the UPI app (webhook not here yet): settles, no second checkout", { skip }, async () => {
+  const ctx = await payable();
+  try {
+    assert.equal((await row(ctx)).payment_status, "unpaid");
+    const again = await createAgain(ctx, {
+      sequence: [{ body: cashfreeOrder(ctx, { order_status: "PAID" }) }, { body: [payment(ctx)] }],
+    });
+    assert.equal(again.status, 409, JSON.stringify(again.body));
+    assert.equal(again.body.status, "paid");
+    assert.equal(again.body.paymentSessionId, undefined, "no checkout session is handed out");
+    assert.equal(again.gateway.some((c) => c.method === "POST"), false, "no Cashfree order is created");
+    assert.equal((await row(ctx)).payment_status, "confirmed", "our order is marked paid from Cashfree's answer");
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("a dropped or failed UPI payment can be retried on the same Cashfree order", { skip }, async () => {
+  const ctx = await payable();
+  try {
+    for (const state of ["USER_DROPPED", "FAILED"]) {
+      const checked = await verify(ctx, [payment(ctx, { payment_status: state })]);
+      assert.equal(checked.body.paymentStatus, "unpaid");
+      assert.equal(checked.body.state, state);
+      const retry = await createAgain(ctx, { response: cashfreeOrder(ctx) });
+      assert.equal(retry.status, 200);
+      assert.equal(retry.body.payment.paymentSessionId, "session_reused");
+      assert.deepEqual(retry.gateway.map((c) => c.method), ["GET"], "a lookup of the same order, never a second create");
+      assert.equal(retry.gateway[0].url, `https://sandbox.cashfree.com/pg/orders/${ctx.order.id}`);
+    }
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("two Pay taps at the same moment create one Cashfree order", { skip }, async () => {
+  const held = new Map();
+  const server = http.createServer((req, res) => {
+    held.set(new URL(req.url, "http://127.0.0.1").searchParams.get("name"), () => res.end("released"));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}/hold`;
+  const gate = `cf-race-${crypto.randomUUID()}`;
+  const ctx = await placed();
+  try {
+    const first = createAgain(ctx, { response: cashfreeOrder(ctx, { payment_session_id: "session_first" }) }, { gateUrl: `${base}?name=${gate}`, gateName: gate });
+    for (let i = 0; i < 100 && !held.has(gate); i += 1) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(held.has(gate), "the first tap reached Cashfree");
+
+    const second = await createAgain(ctx, { response: cashfreeOrder(ctx) });
+    assert.equal(second.status, 409);
+    assert.match(second.body.error, /already being prepared/i);
+    assert.equal(second.gateway.length, 0, "the second tap never reaches Cashfree");
+
+    held.get(gate)();
+    const won = await first;
+    assert.equal(won.status, 200);
+    assert.deepEqual(won.gateway.map((c) => c.method), ["POST"], "exactly one Cashfree order");
+    assert.equal(JSON.parse(won.gateway[0].body).order_id, ctx.order.id, "its id is our order id, so Cashfree itself refuses a duplicate");
+  } finally {
+    for (const release of held.values()) release();
+    await clean(ctx);
+    await new Promise((resolve) => server.close(resolve));
   }
 });

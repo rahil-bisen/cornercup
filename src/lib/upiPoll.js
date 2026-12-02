@@ -2,6 +2,9 @@
 // The browser never decides a payment is paid; it only reports what the verify route says.
 export const UPI_POLL_MS = 3000;
 export const UPI_POLL_LIMIT_MS = 3 * 60 * 1000;
+// Back on the order page after an attempt (UPI app, reload, return_url): how long to confirm before
+// offering anything else.
+export const UPI_CONFIRM_LIMIT_MS = 60 * 1000;
 
 // A 10-digit Indian mobile number; +91, 91 or a leading 0 are dropped. The server checks it again.
 export function cleanMobile(value) {

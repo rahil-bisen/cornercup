@@ -4,11 +4,14 @@
 //   mobile:  opens Cashfree's checkout, which lists the UPI apps on the phone (intent).
 // If the QR can't be shown, it falls back to the checkout. Either way it then waits: the verify route
 // is asked every 3 s for up to 3 minutes. Only the server ever says "paid".
+// A page that opens on an order with a Cashfree attempt already started (back from the UPI app, a
+// reload, or Cashfree's return_url) first confirms with the server for up to a minute and shows no
+// Pay button meanwhile, so a payment that went through is never offered again.
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { loadCashfree } from "../lib/loadCashfree.js";
 import { money } from "../lib/money.js";
-import { cleanMobile, maskMobile, pollPayment, readSavedPhone, savePhone } from "../lib/upiPoll.js";
+import { cleanMobile, maskMobile, pollPayment, readSavedPhone, savePhone, UPI_CONFIRM_LIMIT_MS } from "../lib/upiPoll.js";
 import { MotionButton } from "./MotionButton.jsx";
 
 export const UPI_ONLY_NOTE = "Online payments are by UPI only.";
@@ -18,8 +21,9 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
   const [saved, setSaved] = useState(() => readSavedPhone());
   const [editing, setEditing] = useState(() => !readSavedPhone());
   const [phone, setPhone] = useState("");
-  // idle → starting → waiting → paid | failed | timeout
-  const [phase, setPhase] = useState("idle");
+  // (confirming →) idle → starting → waiting → paid | failed | timeout
+  const [phase, setPhase] = useState(() => (order.paymentMethod === "cashfree" ? "confirming" : "idle"));
+  const startingRef = useRef(false);
   const [qr, setQr] = useState(null); // { cashfree, sessionId } while the desktop QR is on screen
   const [error, setError] = useState("");
   const qrId = `cfqr${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
@@ -58,6 +62,38 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
       },
     });
   };
+
+  // An attempt was already started for this order: ask the server (which asks Cashfree) before
+  // offering Pay. Nothing is read from the URL. Runs once, on load only; it never opens the checkout.
+  useEffect(() => {
+    if (phase !== "confirming") return undefined;
+    stopRef.current = pollPayment({
+      check: verify,
+      limitMs: UPI_CONFIRM_LIMIT_MS,
+      onState: (outcome, result) => {
+        if (outcome === "paid") {
+          setPhase("paid");
+          onUpdatedRef.current();
+        } else if (outcome === "failed") {
+          if (result && result.paymentId) baselineRef.current = result.paymentId;
+          setPhase("failed");
+          setError(
+            result && result.reason
+              ? "We couldn't confirm this payment. Please don't pay again: show this screen to staff."
+              : "That UPI payment didn't go through. You can try again."
+          );
+        } else if (outcome === "timeout") {
+          setPhase("timeout");
+        } else if (result && result.state === "NOT_ATTEMPTED") {
+          // Checkout was opened but no payment was made: nothing to wait for.
+          stopRef.current();
+          setPhase("idle");
+        }
+      },
+    });
+    return () => stopRef.current && stopRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => () => stopRef.current && stopRef.current(), []);
 
@@ -108,6 +144,8 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
   }, [qr]);
 
   const start = async () => {
+    // One tap, one request: a second tap before React re-renders the disabled button is ignored.
+    if (startingRef.current) return;
     const digits = editing ? cleanMobile(phone) : saved;
     if (!digits) {
       setEditing(true);
@@ -115,6 +153,7 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
       return;
     }
     if (stopRef.current) stopRef.current();
+    startingRef.current = true;
     setQr(null);
     setPhase("starting");
     setError("");
@@ -145,9 +184,16 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
         wait();
       }
     } catch (err) {
+      if (err.code === "paid") {
+        // Already paid (here, or in another tab): show the order as paid, never a second checkout.
+        setPhase("paid");
+        onUpdatedRef.current();
+        return;
+      }
       setPhase("idle");
       setError(err.message);
-      if (/already paid/i.test(err.message || "")) onUpdatedRef.current();
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -156,7 +202,12 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
 
   return (
     <div className="upi-pay">
-      {phase === "paid" ? (
+      {phase === "confirming" ? (
+        <p className="checkout-status" role="status">
+          <strong>Confirming your payment…</strong>
+          <span className="muted small"> This takes a few seconds. Please don&apos;t pay again.</span>
+        </p>
+      ) : phase === "paid" ? (
         <p className="checkout-status" role="status">
           <strong>Payment confirmed.</strong>
         </p>
