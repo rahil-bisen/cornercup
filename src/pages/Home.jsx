@@ -141,7 +141,7 @@ export default function Home() {
           <nav className="cq-nav">
             <a href="#top" className="cq-logo" aria-label="CornerQR home">
               <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-                <rect x="2" y="2" width="30" height="30" rx="8" fill="currentColor" />
+                <rect x="2" y="2" width="30" height="30" rx="8" fill="#c2410c" />
                 <rect x="8" y="8" width="7" height="7" rx="1.5" fill="#fbf3e8" />
                 <rect x="19" y="8" width="7" height="7" rx="1.5" fill="#fbf3e8" />
                 <rect x="8" y="19" width="7" height="7" rx="1.5" fill="#fbf3e8" />

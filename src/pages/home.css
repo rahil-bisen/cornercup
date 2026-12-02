@@ -30,7 +30,7 @@
 .cq-hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(251,243,232,.09) 1.4px,transparent 1.4px);background-size:36px 36px;pointer-events:none}
 .cq-hero .cq-wrap{position:relative}
 .cq-nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
-.cq-logo{display:flex;align-items:center;gap:10px;color:var(--cq-accent);font-size:24px}
+.cq-logo{display:flex;align-items:center;gap:10px;font-size:24px;flex:none}
 .cq-logo .cq-h{color:var(--cq-cream)}
 .cq-links{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;font-size:15px;font-weight:500}
 .cq-herogrid{display:flex;flex-wrap:wrap;gap:48px;align-items:center;margin-top:84px}
@@ -189,3 +189,21 @@ html{scroll-behavior:smooth}
 .cqhome .cq-btn-ghost{color:var(--cq-cream)}
 .cqhome .cq-btn-outline{color:#fff}
 .cqhome .cq-chip{color:#fff}
+
+/* mobile nav: keep logo + Contact on one row, hide section links */
+@media (max-width:760px){
+  .cq-nav{flex-wrap:nowrap;gap:12px}
+  .cq-links{flex-wrap:nowrap;gap:0}
+  .cq-links a:not(.cq-btn){display:none}
+  .cq-logo{font-size:21px}
+  .cq-hero{padding:20px 0 64px}
+  .cq-herogrid{margin-top:40px;gap:36px}
+  .cq-lede{font-size:17px}
+  .cq-cta .cq-btn{flex:1 1 100%;justify-content:center;text-align:center}
+}
+@media (max-width:640px){
+  .cq-card,.cq-plan{padding:24px}
+  .cq-phone,.cq-screen{padding:20px}
+  .cq-tr>div{flex-basis:100%;padding:10px 18px}
+  .cqhome{overflow-x:hidden}
+}
