@@ -13,6 +13,9 @@ import Legal from "./pages/Legal.jsx";
 // slow phone connection downloads just the menu, cart and tracking code.
 // The CornerQR homepage (and its stylesheet) is for the bare domain only, so it loads the same way.
 const Home = lazy(() => import("./pages/Home.jsx"));
+// CornerQR's own pages (about, contact, terms, privacy, refunds), loaded only when visited.
+const InfoPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.InfoPage })));
+const ContactPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.ContactPage })));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const Operator = lazy(() => import("./pages/Operator.jsx"));
 
@@ -55,6 +58,25 @@ createRoot(document.getElementById("root")).render(
           element={
             <StaffScreen>
               <Home />
+            </StaffScreen>
+          }
+        />
+        {["about", "terms", "privacy", "refund-policy"].map((page) => (
+          <Route
+            key={page}
+            path={`/${page}`}
+            element={
+              <StaffScreen>
+                <InfoPage page={page} />
+              </StaffScreen>
+            }
+          />
+        ))}
+        <Route
+          path="/contact"
+          element={
+            <StaffScreen>
+              <ContactPage />
             </StaffScreen>
           }
         />
