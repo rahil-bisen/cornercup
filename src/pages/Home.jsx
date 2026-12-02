@@ -19,6 +19,7 @@ import DrawUnderline from "../components/motion/DrawUnderline.jsx";
 import QrBuild from "../components/motion/QrBuild.jsx";
 import PrintedTicket from "../components/motion/PrintedTicket.jsx";
 import FlipNumber from "../components/motion/FlipNumber.jsx";
+import CupFill from "../components/motion/CupFill.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
 // Every effect on this page is listed in ANIMATION.md.
@@ -485,7 +486,7 @@ export default function Home() {
             {stage > 0 ? (
               <>
                 <div className="cq-order">
-                  <div className="cq-orderhead"><span className="cq-h cq-ordernum">Order <FlipNumber value="#24" /></span><span className="cq-badge">{STEPS[stage - 1]}</span></div>
+                  <div className="cq-orderhead"><span className="cq-h cq-ordernum">Order <FlipNumber value="#24" /></span><span className="cq-orderstate"><CupFill status={["new", "preparing", "ready"][stage - 1]} size={36} /><span className={stage === 3 ? "cq-badge badge-pulse" : "cq-badge"}>{STEPS[stage - 1]}</span></span></div>
                   <p>{lines}</p>
                   <div className="cq-steps">
                     {STEPS.map((l, i) => (

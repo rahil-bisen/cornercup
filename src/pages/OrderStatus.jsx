@@ -6,6 +6,7 @@ import PaymentPanel from "../components/PaymentPanel.jsx";
 import { loadSiteConfig, useCafeTitle } from "../lib/config.js";
 import { paymentTestMode } from "../lib/payments.js";
 import TestModeNotice from "../components/TestModeNotice.jsx";
+import CupFill from "../components/motion/CupFill.jsx";
 import { hasDailyNumber, orderLabel } from "../lib/orderNumber.js";
 
 // A guest watching their ticket polls less often than staff need to: fifteen seconds is well inside
@@ -47,6 +48,15 @@ function menuPath(order) {
 // The heading has to describe the ticket as it is now: "Order confirmed" is only true while the order is
 // still new, and a served or cancelled order that still claims to be confirmed is simply wrong. The
 // wording follows the collection style too — a pickup order is collected, a table order is served.
+// The short status beside the cup.
+function badgeFor(status, pickup) {
+  if (status === "new") return "Received";
+  if (status === "preparing") return "Preparing";
+  if (status === "ready") return "Ready";
+  if (status === "served") return pickup ? "Collected" : "Served";
+  return "";
+}
+
 function headingFor(order, pickup) {
   if (order.status === "cancelled") return "Order cancelled";
   if (order.status === "preparing") return "Being prepared";
@@ -238,6 +248,13 @@ export default function OrderStatus() {
     <main className="page-narrow status-page">
       {testMode && <TestModeNotice />}
       <header className="receipt-head">
+        {!cancelled && (
+          <p className="cup-row">
+            <CupFill status={order.status} />
+            {/* Ready: one soft pulse (twice), then still. */}
+            <span className={`cup-badge ${order.status}`}>{badgeFor(order.status, pickup)}</span>
+          </p>
+        )}
         <h1>{heading}</h1>
         <p className="muted">
           {pickup ? "Pickup" : order.tableLabel} · placed {clockTime(order.createdAt)}
