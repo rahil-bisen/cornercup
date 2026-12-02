@@ -2184,6 +2184,28 @@ button {
   gap: 10px;
 }
 
+/* Cashfree UPI: the phone field, the desktop QR (Cashfree draws it inside this box) and the two buttons
+   shown while waiting. */
+.upi-pay {
+  display: grid;
+  gap: 10px;
+}
+
+.upi-qr {
+  min-height: 220px;
+  min-width: 220px;
+  display: grid;
+  place-items: center;
+}
+
+.upi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+}
+
 .pay-hint {
   background: var(--cream);
   border: 1px solid var(--line);

@@ -1,4 +1,4 @@
-// Shown wherever money changes hands while the deployment runs Razorpay test keys, so nobody mistakes
+// Shown wherever money changes hands while the gateway runs on test keys (or Cashfree's sandbox), so nobody mistakes
 // a test payment for a real one.
 export default function TestModeNotice() {
   return (

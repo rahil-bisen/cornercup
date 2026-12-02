@@ -2445,6 +2445,7 @@ async function verifyCashfreePayment(request, env, cafe, id, ctx) {
     ok: true,
     paymentStatus: result.status,
     ...(result.state ? { state: result.state } : {}),
+    ...(result.paymentId ? { paymentId: result.paymentId } : {}),
     ...(result.reason ? { reason: result.reason } : {}),
   });
 }
@@ -2457,10 +2458,16 @@ async function settleCashfreeOrder(env, cafe, order, ctx, source) {
   const payments = Array.isArray(res.data) ? res.data.filter(Boolean) : [];
   const success = payments.find((p) => p.payment_status === "SUCCESS");
   if (success) return settleCashfreePayment(env, cafe, order, success, ctx, source);
-  const state = payments.some((p) => p.payment_status === "PENDING")
-    ? "PENDING"
-    : (payments[0] && payments[0].payment_status) || "NOT_ATTEMPTED";
-  return { status: order.payment_status, state };
+  // The latest attempt decides what the guest is told; paymentId lets the browser ignore an attempt
+  // that had already failed before it started a new one.
+  const when = (p) => Date.parse(p.payment_time || p.payment_completion_time || "") || 0;
+  const latest = payments.reduce((a, b) => (a && when(a) >= when(b) ? a : b), null);
+  if (!latest) return { status: order.payment_status, state: "NOT_ATTEMPTED" };
+  return {
+    status: order.payment_status,
+    state: latest.payment_status || "PENDING",
+    paymentId: latest.cf_payment_id == null ? null : String(latest.cf_payment_id),
+  };
 }
 
 // A payment entity Cashfree's API returned: it must have succeeded, in INR, for exactly what is owed.

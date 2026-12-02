@@ -33,7 +33,7 @@ function OpenCartSheet({
   // True only when this café reports a live payment gateway, so the copy never promises an online
   // checkout that the deployment cannot take.
   payOnline = false,
-  // Razorpay test keys: say so before the guest pays.
+  // Gateway test keys or sandbox: say so before the guest pays.
   testMode = false,
   // True when the server has said it cannot accept orders, so the guest learns it before sending.
   orderingClosed = false,
@@ -252,7 +252,7 @@ function OpenCartSheet({
           ) : (
             <p className="muted small center">
               {payOnline
-                ? "Pay on the next screen — no queue at the counter."
+                ? "Pay on the next screen, or at the counter. Online payments are by UPI only."
                 : "Pay at the counter when you collect — card, cash or UPI."}
             </p>
           )}
