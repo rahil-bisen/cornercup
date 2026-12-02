@@ -1,0 +1,14 @@
+/* Intro overlay (see intro.js). Sits above everything while it plays, then removes itself. */
+.cq-intro{position:fixed;inset:0;z-index:2147483000;touch-action:none;cursor:pointer}
+.cq-intro-bg{position:absolute;inset:0;background:radial-gradient(60% 55% at 50% 45%,rgba(194,65,12,.4),transparent 70%),#241711;transition:opacity .45s ease .05s}
+.cq-intro.out .cq-intro-bg{opacity:0}
+.cq-intro canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cq-intro-pill{position:absolute;left:50%;translate:-50% 0;scale:.6;opacity:0;display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:#15803d;color:#fff;font:600 16px/1 var(--font-body,system-ui,sans-serif);box-shadow:0 10px 30px rgba(21,128,61,.35);white-space:nowrap}
+.cq-intro-pill.on{animation:cq-intro-pop .45s cubic-bezier(.2,1.6,.4,1) forwards}
+.cq-intro.out .cq-intro-pill{animation:none;opacity:0;transition:opacity .2s}
+@keyframes cq-intro-pop{from{scale:.6;opacity:0}to{scale:1;opacity:1}}
+.cq-intro-skip{position:absolute;left:0;right:0;bottom:22px;text-align:center;color:rgba(251,243,232,.55);font:500 13px var(--font-body,system-ui,sans-serif)}
+.cq-intro.out .cq-intro-skip{opacity:0}
+/* hold the hero's own entrance animation until the intro is gone, so it plays on reveal */
+.cq-intro-on .cqhome .cq-fu{animation-play-state:paused}
+.cq-intro-on{overflow:hidden}

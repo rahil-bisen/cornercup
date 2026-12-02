@@ -10,6 +10,7 @@ import {
   useTransform,
 } from "motion/react";
 import "./home.css";
+import Intro from "./Intro.jsx";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
@@ -427,6 +428,7 @@ export default function Home() {
 
   return (
     <div className="cqhome">
+      <Intro />
       <ScrollProgress />
       <div id="cq-trail" aria-hidden="true">
         {TRAIL_SIZES.map((_, i) => (

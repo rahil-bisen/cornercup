@@ -18,6 +18,7 @@ const dom = new JSDOM("<!doctype html><html><head><title>start</title><meta name
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+dom.window.sessionStorage.setItem("cq_intro", "1"); // intro already seen: jsdom has no canvas or animation frames
 
 const { build } = await import("esbuild");
 await mkdir(workDir, { recursive: true });
