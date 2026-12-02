@@ -8,12 +8,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { loadCashfree } from "../lib/loadCashfree.js";
 import { money } from "../lib/money.js";
-import { cleanMobile, pollPayment } from "../lib/upiPoll.js";
+import { cleanMobile, maskMobile, pollPayment, readSavedPhone, savePhone } from "../lib/upiPoll.js";
 import { MotionButton } from "./MotionButton.jsx";
 
 export const UPI_ONLY_NOTE = "Online payments are by UPI only.";
 
 export default function CashfreePay({ order, trackToken, onUpdated, onCounter, counterBusy }) {
+  // A valid number saved on this device skips the input; a missing or tampered one asks again.
+  const [saved, setSaved] = useState(() => readSavedPhone());
+  const [editing, setEditing] = useState(() => !readSavedPhone());
   const [phone, setPhone] = useState("");
   // idle → starting → waiting → paid | failed | timeout
   const [phase, setPhase] = useState("idle");
@@ -105,8 +108,9 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
   }, [qr]);
 
   const start = async () => {
-    const digits = cleanMobile(phone);
+    const digits = editing ? cleanMobile(phone) : saved;
     if (!digits) {
+      setEditing(true);
       setError("Enter a 10-digit mobile number to pay by UPI.");
       return;
     }
@@ -120,6 +124,10 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
         headers,
         body: JSON.stringify({ phone: digits }),
       });
+      // The server accepted the number and Cashfree created the order: remember it for next time.
+      savePhone(digits);
+      setSaved(digits);
+      setEditing(false);
       // Where things stand before this attempt: an attempt that already failed is not this one.
       const before = await verify().catch(() => null);
       if (before && before.paymentStatus === "confirmed") {
@@ -179,20 +187,37 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
         </div>
       ) : (
         <>
-          <label className="field upi-phone">
-            <span>Mobile number</span>
-            <input
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              maxLength={14}
-              placeholder="10-digit mobile"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              disabled={busy}
-            />
-            <span className="muted small">Cashfree needs it for the UPI payment. We don&apos;t keep it.</span>
-          </label>
+          {editing ? (
+            <label className="field upi-phone">
+              <span>Mobile number</span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                maxLength={16}
+                placeholder="10-digit mobile"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                disabled={busy}
+              />
+              <span className="muted small">Cashfree needs it for the UPI payment. It&apos;s saved only on this device for next time.</span>
+            </label>
+          ) : (
+            <p className="muted small upi-paying-as">
+              Paying as {maskMobile(saved)} ·{" "}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setPhone("");
+                  setEditing(true);
+                }}
+                disabled={busy}
+              >
+                Change
+              </button>
+            </p>
+          )}
           <MotionButton className="btn primary" primary arrow={false} status={busy ? "busy" : "idle"} onClick={start} disabled={busy || counterBusy}>
             {busy ? "Starting UPI payment…" : phase === "failed" ? "Try again" : `Pay ${money(order.totalCents)} by UPI`}
           </MotionButton>
