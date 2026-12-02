@@ -3715,47 +3715,34 @@ summary:focus-visible,
 }
 
 /* ======================================================= text selection */
-/* Tappable UI (buttons, tabs, menu and order cards, chips, icons, emoji, images) never turns a
-   long-press or a double tap into a text selection or the copy/share popup. Content people need to
-   copy (inputs, order numbers, contact details, policy pages, recovery codes, slugs, QR links,
-   errors) stays selectable, including when it sits inside a card above. Zoom, copy and right-click
-   are untouched, and keyboard focus rings live with each component. */
-.no-select,
-button,
-.btn,
-.link-btn,
-.icon-btn,
-.add-btn,
-.stepper,
-.pill,
-.category-nav-wrap,
-.category-nav,
-.menu-item,
-.cart-bar,
-.order-card,
-.owner-tabs,
-.admin-tabs,
-.table-chip,
-.brand-mark,
-.menu-emoji,
-.state-emoji,
-.diet-mark,
-.scan-icon,
-.timeline-dot,
-img,
-svg {
+/* Text is not selectable and nothing flashes on tap, except what people need to type or copy. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-img {
+img,
+svg,
+canvas {
   -webkit-user-drag: none;
+  user-select: none;
 }
 
+/* .cq-copy marks what people copy: contact details, order numbers and codes, payment references,
+   policy text and order details on the staff board. code covers revealed passwords and confirm
+   phrases; .url-note covers links, slugs and recovery codes. */
+.cq-copy,
 .selectable,
+code,
 input,
 textarea,
+select,
+[contenteditable="true"],
 .alert,
 .order-table,
 .order-id,
@@ -3767,6 +3754,13 @@ textarea,
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
+}
+
+/* Every real control shows it can be pressed (a, button and labels already do). */
+summary,
+select,
+[role="button"] {
+  cursor: pointer;
 }
 
 /* ---------------------------------------------------------------- owner sales report */

@@ -65,7 +65,7 @@
 .cq-h3{font-size:26px;margin-top:8px!important}
 .cq-split{display:flex;flex-wrap:wrap;gap:48px 64px;align-items:flex-start}
 .cq-split>div{flex:1 1 400px;min-width:0}.cq-split>div:first-child{flex:5 1 400px}.cq-split>div:last-child{flex:6 1 400px}
-.cq-copy{font-size:18px;line-height:1.65;color:var(--cq-soft)}.cq-copy p{margin:0 0 18px}
+.cq-prose{font-size:18px;line-height:1.65;color:var(--cq-soft)}.cq-prose p{margin:0 0 18px}
 .cq-sub{margin:14px 0 0;font-size:17px;color:var(--cq-soft);max-width:620px;line-height:1.6}
 .cq-cards{display:flex;flex-wrap:wrap;gap:24px;margin-top:36px}
 .cq-card{flex:1 1 280px;min-width:0;background:#fff;border-radius:22px;padding:32px;box-shadow:0 1px 0 #ecdcc6}
@@ -154,8 +154,6 @@
 .cq-word{display:inline-block;animation:cq-rise .7s cubic-bezier(.2,.7,.2,1) both}
 .cq-w1{animation-delay:.05s}.cq-w2{animation-delay:.12s}.cq-w3{animation-delay:.19s}.cq-w4{animation-delay:.26s}
 .cq-rotin{display:inline-block}
-.cq-lift{transition:box-shadow .25s ease}
-.cq-lift:hover{box-shadow:0 18px 40px rgba(60,30,10,.14)}
 /* Reading progress along the top edge. Empty until Motion drives it. */
 .cq-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:70;background:var(--cq-accent);transform-origin:0 50%;transform:scaleX(0);pointer-events:none}
 /* Fixed navigation. The backdrop is its own layer: it fades in and shortens (scaleY) when compact,

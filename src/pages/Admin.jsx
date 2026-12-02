@@ -841,7 +841,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                         )}
                       </div>
                     </div>
-                    <ul className="order-items">
+                    <ul className="order-items cq-copy">
                       {order.items.map((item, index) => (
                         <li key={`${order.id}-${index}`}>
                           <span className="qty">{item.qty}×</span>
@@ -852,7 +852,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                         </li>
                       ))}
                     </ul>
-                    {order.note && <p className="order-note">“{order.note}”</p>}
+                    {order.note && <p className="order-note cq-copy">“{order.note}”</p>}
                     <div className="order-pay">
                       <PaymentChip order={order} />
                       {order.paymentStatus === "submitted" && (
