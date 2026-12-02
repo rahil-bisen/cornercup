@@ -17,6 +17,7 @@ import { SPRING, useEnter } from "../lib/motionRoot.jsx";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
 import DrawUnderline from "../components/motion/DrawUnderline.jsx";
 import QrBuild from "../components/motion/QrBuild.jsx";
+import PrintedTicket from "../components/motion/PrintedTicket.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
 // Every effect on this page is listed in ANIMATION.md.
@@ -338,6 +339,7 @@ function HowItWorks() {
           <p className="cq-storylabel">Step {active + 1} of {HOW.length}</p>
           <div className="cq-storyline cq-storyline-y"><m.div style={mounted ? { scaleY: progress } : undefined} /></div>
           <div className="cq-storyline cq-storyline-x"><m.div style={mounted ? { scaleX: progress } : undefined} /></div>
+          <PrintedTicket progress={progress} className="tk-side" />
         </div>
         <ol className="cq-storysteps">
           {HOW.map(([t, d], i) => (
@@ -348,6 +350,7 @@ function HowItWorks() {
             </li>
           ))}
         </ol>
+        <PrintedTicket className="tk-inline" />
       </div>
     </section>
   );
