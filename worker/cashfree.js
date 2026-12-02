@@ -71,7 +71,7 @@ export function cashfreeOrderBody({ order, slug, phone, origin }) {
 }
 
 // One authenticated call. Returns { ok, status, data }; data is the parsed body or null.
-export async function cashfreeApi(env, path, { method = "GET", body, fetchImpl = fetch, timeoutMs = CASHFREE_TIMEOUT_MS } = {}) {
+export async function cashfreeApi(env, path, { method = "GET", body, fetchImpl = fetch } = {}) {
   const base = cashfreeBase(env);
   try {
     const response = await fetchImpl(`${base}${path}`, {
@@ -84,7 +84,7 @@ export async function cashfreeApi(env, path, { method = "GET", body, fetchImpl =
         ...(body ? { "content-type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(CASHFREE_TIMEOUT_MS),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
