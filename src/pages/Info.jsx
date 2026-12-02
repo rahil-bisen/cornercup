@@ -3,12 +3,14 @@ import { Link } from "react-router-dom";
 import "./home.css";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
+import { setPageMeta } from "../lib/seo.js";
 
 const UPDATED = "2 December 2026";
 
 const PAGES = {
   about: {
     title: "About us",
+    description: "CornerQR is a small team in Nildoh, Maharashtra building QR code menus, ordering and payments for cafés and restaurants in India.",
     lede: `${COMPANY.name} makes ordering software for cafés and restaurants.`,
     sections: [
       ["Who we are", [
@@ -26,6 +28,7 @@ const PAGES = {
   },
   terms: {
     title: "Terms & conditions",
+    description: "The terms for cafés and guests using CornerQR, the QR code ordering and payments platform for cafés in India.",
     lede: `Last updated ${UPDATED}. By using ${COMPANY.name} you agree to these terms.`,
     sections: [
       ["1. The service", [
@@ -64,6 +67,7 @@ const PAGES = {
   },
   privacy: {
     title: "Privacy policy",
+    description: "What information CornerQR collects from cafés and their guests, how we use it, and how to ask us to delete it.",
     lede: `Last updated ${UPDATED}. This explains what information ${COMPANY.name} collects and how we use it.`,
     sections: [
       ["Information we collect", [
@@ -91,6 +95,7 @@ const PAGES = {
   },
   "refund-policy": {
     title: "Refund & cancellation policy",
+    description: "How to cancel your CornerQR subscription, the free first month, and when subscription fees are refunded.",
     lede: `Last updated ${UPDATED}. This covers the ${COMPANY.name} subscription that cafés pay us.`,
     sections: [
       ["Cancelling your subscription", [
@@ -112,11 +117,11 @@ const PAGES = {
   },
 };
 
-function Shell({ title, lede, children }) {
+function Shell({ title, description, path, lede, children }) {
   useEffect(() => {
-    document.title = `${title} · ${COMPANY.name}`;
+    setPageMeta({ title: `${title} · ${COMPANY.name}`, description, path });
     window.scrollTo(0, 0);
-  }, [title]);
+  }, [title, description, path]);
   return (
     <div className="cqhome cq-pagebg">
       <header className="cq-wrap cq-pagehead">
@@ -136,7 +141,7 @@ function Shell({ title, lede, children }) {
 export function InfoPage({ page }) {
   const p = PAGES[page];
   return (
-    <Shell title={p.title} lede={p.lede}>
+    <Shell title={p.title} description={p.description} path={`/${page}`} lede={p.lede}>
       {p.sections.map(([h, paras]) => (
         <section key={h} className="cq-artsec">
           <h2 className="cq-h">{h}</h2>
@@ -149,7 +154,11 @@ export function InfoPage({ page }) {
 
 export function ContactPage() {
   return (
-    <Shell title="Contact us" lede="We reply to every message, usually within one working day.">
+    <Shell
+      title="Contact us"
+      description="Contact CornerQR by email, phone or WhatsApp to set up QR code ordering at your café. We reply within one working day."
+      path="/contact"
+      lede="We reply to every message, usually within one working day.">
       <div className="cq-contactgrid">
         <div className="cq-contactcard"><h2 className="cq-h">Email</h2><p><a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a></p></div>
         <div className="cq-contactcard"><h2 className="cq-h">Phone</h2><p><a href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a></p></div>

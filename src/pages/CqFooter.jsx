@@ -21,7 +21,8 @@ export default function CqFooter() {
             <Link to="/refund-policy">Refund &amp; cancellation</Link>
           </nav>
         </div>
-        <p className="cq-copy2">© {new Date().getFullYear()} {COMPANY.name} · cornerqr.in</p>
+        {/* The prerendered homepage is built in one year and may be opened in the next. */}
+        <p className="cq-copy2" suppressHydrationWarning>© {new Date().getFullYear()} {COMPANY.name} · cornerqr.in</p>
       </div>
     </footer>
   );

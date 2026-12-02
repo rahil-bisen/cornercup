@@ -3,3 +3,5 @@ User-agent: *
 Disallow: /operator
 Disallow: /c/*/owner
 Disallow: /c/*/admin
+
+Sitemap: https://cornerqr.in/sitemap.xml

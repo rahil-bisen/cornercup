@@ -49,6 +49,8 @@ function assertSecurityHeaders(headers, where) {
   // Razorpay Checkout opens its window as a frame from api.razorpay.com; blocking it shows a blank page.
   assert.match(csp, /frame-src [^;]*https:\/\/api\.razorpay\.com/, "Razorpay's checkout frame is allowed");
   assert.match(csp, /connect-src [^;]*https:\/\/lumberjack\.razorpay\.com/, "Razorpay's SDK can report");
+  assert.match(csp, /script-src [^;]*https:\/\/static\.cloudflareinsights\.com/, "Cloudflare Web Analytics loads");
+  assert.match(csp, /connect-src [^;]*https:\/\/cloudflareinsights\.com/, "Cloudflare Web Analytics reports");
   assert.equal(csp.includes("unsafe-eval"), false, "no eval allowance");
   assert.equal(csp.includes("*"), false, "no wildcard origin");
   assert.equal(/(^|[;\s])http:/.test(csp), false, "no plaintext scheme in CSP");

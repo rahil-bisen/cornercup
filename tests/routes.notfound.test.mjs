@@ -57,10 +57,10 @@ test("anything else is not an app path", () => {
 });
 
 test("built files are static paths; look-alikes are not", () => {
-  for (const path of ["/assets/index-CT3YVtgo.js", "/fonts/inter-latin.woff2", "/favicon.svg", "/robots.txt", "/not-found.css"]) {
+  for (const path of ["/assets/index-CT3YVtgo.js", "/fonts/inter-latin.woff2", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/og.png", "/robots.txt", "/sitemap.xml", "/not-found.css"]) {
     assert.equal(isStaticPath(path), true, path);
   }
-  for (const path of ["/assets/", "/assets/a/b.js", "/favicon.ico", "/robots.txt.bak"]) {
+  for (const path of ["/assets/", "/assets/a/b.js", "/favicon.png", "/robots.txt.bak", "/home.html", "/home"]) {
     assert.equal(isStaticPath(path), false, path);
   }
 });
@@ -97,4 +97,36 @@ test("the favicon is a real file linked from the page", () => {
   const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(index, /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml" \/>/);
   assert.equal(notFoundResponse().status, 404);
+});
+
+test("the bare domain gets the prerendered homepage; other app pages keep the empty shell", async () => {
+  const asked = [];
+  const env = { ASSETS: { fetch: async (request) => (asked.push(new URL(request.url).pathname), new Response("PAGE", { status: 200 })) } };
+  await worker.fetch(new Request("https://cornerqr.in/"), env, {});
+  await worker.fetch(new Request("https://cornerqr.in/c/chai-kona/menu"), env, {});
+  await worker.fetch(new Request("https://cornerqr.in/about"), env, {});
+  assert.deepEqual(asked, ["/home", "/c/chai-kona/menu", "/about"]);
+});
+
+test("hashed bundles and fonts are cached for a year; pages are always revalidated", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("x", { status: 200, headers: { "cache-control": "public, max-age=0, must-revalidate" } }) } };
+  const cache = async (path) => (await worker.fetch(new Request(`https://cornerqr.in${path}`), env, {})).headers.get("cache-control");
+  assert.equal(await cache("/assets/index-CT3YVtgo.js"), "public, max-age=31536000, immutable");
+  assert.equal(await cache("/fonts/fraunces-latin.woff2"), "public, max-age=31536000, immutable");
+  assert.equal(await cache("/"), "no-cache");
+  assert.equal(await cache("/c/chai-kona/t/3"), "no-cache");
+  assert.equal(await cache("/robots.txt"), "public, max-age=0, must-revalidate", "other files keep the asset store's default");
+
+  const missing = { ASSETS: { fetch: async () => new Response("gone", { status: 404 }) } };
+  const res = await worker.fetch(new Request("https://cornerqr.in/assets/old-123.js"), missing, {});
+  assert.equal(res.headers.get("cache-control"), null, "a 404 is never cached for a year");
+});
+
+test("the sitemap lists the homepage and the five company pages, and robots.txt points to it", () => {
+  const sitemap = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.deepEqual(locs, ["/", "/about", "/contact", "/terms", "/privacy", "/refund-policy"].map((p) => `https://cornerqr.in${p}`));
+  for (const loc of locs) assert.equal(isAppPath(new URL(loc).pathname), true, `${loc} is a real page`);
+  const robots = readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
+  assert.match(robots, /^Sitemap: https:\/\/cornerqr\.in\/sitemap\.xml$/m);
 });

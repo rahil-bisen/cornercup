@@ -9,6 +9,8 @@
 //   Razorpay API for client calls made by its SDK). The checkout window itself is a frame served
 //   from https://api.razorpay.com, and the SDK reports to https://lumberjack.razorpay.com: without
 //   those two, Pay opens a blank, blocked frame (seen on staging, 2026-11-29).
+// - Cloudflare Web Analytics: its beacon script comes from static.cloudflareinsights.com and
+//   reports to cloudflareinsights.com.
 // - QR codes are generated as data: image URLs, so img-src allows data:.
 // - The order token travels only in the URL fragment and an x-order-token header;
 //   CSP does not touch fragments, and 'self' covers the same-origin API calls.
@@ -17,11 +19,11 @@
 //   does not need 'unsafe-inline'.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' https://checkout.razorpay.com",
+  "script-src 'self' https://checkout.razorpay.com https://static.cloudflareinsights.com",
   "style-src 'self'",
   "font-src 'self' data:",
   "img-src 'self' data:",
-  "connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com",
+  "connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com https://cloudflareinsights.com",
   "frame-src https://checkout.razorpay.com https://api.razorpay.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",

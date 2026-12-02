@@ -3,13 +3,67 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Order from your table — QR menu</title>
-    <meta name="description" content="Scan the QR code on your table, browse the menu and order straight from your phone." />
+    <title>CornerQR – QR code ordering for cafés in India</title>
+    <meta name="description" content="CornerQR lets guests scan a QR code, order from their phone and pay by UPI or card. Orders land on your kitchen screen. Free pilot for your first café." />
+    <link rel="canonical" href="https://cornerqr.in/" />
+    <meta name="robots" content="index,follow" />
+    <meta property="og:title" content="CornerQR – QR code ordering for cafés in India" />
+    <meta property="og:description" content="CornerQR lets guests scan a QR code, order from their phone and pay by UPI or card. Orders land on your kitchen screen. Free pilot for your first café." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://cornerqr.in/" />
+    <meta property="og:site_name" content="CornerQR" />
+    <meta property="og:image" content="https://cornerqr.in/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#241814" />
     <!-- The app is designed light-only; this stops a phone in dark mode from half-darkening its form
          controls and scrollbars against the cream pages. -->
     <meta name="color-scheme" content="light" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://cornerqr.in/#organization",
+            "name": "CornerQR",
+            "url": "https://cornerqr.in/",
+            "logo": "https://cornerqr.in/apple-touch-icon.png",
+            "email": "cornerqr1@gmail.com",
+            "telephone": "+917875908369",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "Police Nagar",
+              "addressLocality": "Nildoh",
+              "addressRegion": "Maharashtra",
+              "postalCode": "441110",
+              "addressCountry": "IN"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "CornerQR",
+            "url": "https://cornerqr.in/",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "description": "QR code menu, ordering and payments for cafés: guests scan, order and pay by UPI or card, and orders land on the café's kitchen screen.",
+            "publisher": { "@id": "https://cornerqr.in/#organization" },
+            "offers": {
+              "@type": "Offer",
+              "price": "299",
+              "priceCurrency": "INR",
+              "description": "Per café, per month, after a free first month"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
