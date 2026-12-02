@@ -9,11 +9,10 @@
 // opacity run on the compositor: animating SVG children instead made every frame repaint the SVG on the
 // main thread. The page is prerendered and the CSP blocks style attributes, so the server renders the
 // finished code, with no inline positions.
-// CSS (home.css, .qb) keeps the squares hidden for the first moments and shows them by itself at 2.4s
+// CSS (home.css, .qb) keeps the squares hidden for the first moments and shows them by itself at 3.5s
 // if this never takes over; reduced motion shows the finished code and pill at once.
 import { useEffect, useRef, useState } from "react";
 import { m, useReducedMotion } from "motion/react";
-import { useMotionReady } from "../../lib/motionRoot.jsx";
 
 const N = 21;
 const FINDERS = [
@@ -72,19 +71,18 @@ const FLY = {
 };
 
 export default function QrBuild({ pill = "Order received", label = "Illustration of a QR code", off = false }) {
-  const ready = useMotionReady();
   const reduced = useReducedMotion();
-  const live = ready && !reduced && !off;
   // rest (as rendered) → scatter → build → scan → done
   const [phase, setPhase] = useState("rest");
   const away = useRef(true); // fully out of view since the last build
 
+  // Viewport events only fire once Motion's features are in, so this needs no "ready" check (reading one
+  // here raced: the event could arrive before the re-render that made it true, and the intro never ran).
   const enter = () => {
-    if (!live || !away.current) return;
+    if (reduced || off || !away.current) return;
     away.current = false;
-    // Already on screen when the page opened and the squares showed (late scripts): leave them be.
-    if (phase === "rest" && performance.now() > 2300 && window.scrollY < 10) return setPhase("done");
-    setPhase("scatter");
+    // Already on screen when the page opened and the squares have shown (slow scripts): leave them be.
+    setPhase((p) => (p === "rest" && performance.now() > 3400 && window.scrollY < 10 ? "done" : "scatter"));
   };
 
   useEffect(() => {

@@ -116,7 +116,7 @@ How it runs:
 - **Then.** The beam scans once, then the pill pops.
 - **Replay.** It replays only after the card has been fully out of view.
 - **Before the script.** CSS hides the squares only until the script takes over, and shows them by
-  itself at 2.4 s if it never does. Squares are HTML, not SVG, so their transforms run on the
+  itself at 3.5 s if it never does. Squares are HTML, not SVG, so their transforms run on the
   compositor (animating SVG children cost about 500 ms of Lighthouse TBT).
 
 ### `<DrawUnderline>`: a hand-drawn underline

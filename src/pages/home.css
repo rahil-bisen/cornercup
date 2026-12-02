@@ -257,9 +257,9 @@ html{scroll-behavior:smooth}
 .du-line{position:absolute;left:-3%;bottom:-.16em;width:106%;height:.3em;overflow:visible;pointer-events:none}
 .du-line path{fill:none;stroke:#c2410c;stroke-width:3px;stroke-linecap:round;vector-effect:non-scaling-stroke}
 /* <QrBuild> (src/components/motion/QrBuild.jsx). Until the script takes over (.qb-live) the squares stay
-   hidden, and show by themselves at 2.4s if it never does. Then: build, one scan (.qb-scan), pill pop. */
+   hidden, and show by themselves at 3.5s if it never does. Then: build, one scan (.qb-scan), pill pop. */
 .qb-code{position:relative;aspect-ratio:1;background:#fff;border-radius:14px}
-.qb-mods{position:absolute;inset:8%;display:grid;grid-template-columns:repeat(21,1fr);grid-template-rows:repeat(21,1fr);animation:cq-qrshow 0s 2.4s both}
+.qb-mods{position:absolute;inset:8%;display:grid;grid-template-columns:repeat(21,1fr);grid-template-rows:repeat(21,1fr);animation:cq-qrshow 0s 3.5s both}
 .qb-sq{margin:6%;border-radius:18%;background:var(--cq-ink)}
 .qb-finder{position:absolute;width:33.333%;height:33.333%;border-radius:11%;background:var(--cq-ink)}
 .qb-finder::before,.qb-finder::after{content:"";position:absolute;border-radius:8%}
