@@ -13,6 +13,7 @@ import { placeholderInitial } from "../lib/menuImages.js";
 import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
 import { MotionButton } from "../components/MotionButton.jsx";
+import FlipNumber from "../components/motion/FlipNumber.jsx";
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -813,7 +814,14 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                         {/* The daily number is what the guest shows or hears; the table (or "Counter")
                             says where it goes. Old orders without a number keep their code. */}
                         <p className="order-table">
-                          {hasDailyNumber(order) ? `Order ${orderLabel(order)}` : order.tableLabel}
+                          {hasDailyNumber(order) ? (
+                            <>
+                              Order{" "}
+                              <FlipNumber value={orderLabel(order)} whole flipKey={order.id} off={!arrived.includes(order.id)} />
+                            </>
+                          ) : (
+                            order.tableLabel
+                          )}
                           {order.autoAdvanced && (
                             <span className="auto-tag" title="Moved automatically when the online payment arrived">
                               Auto

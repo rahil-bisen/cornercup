@@ -25,8 +25,12 @@ Anything CSS can do alone is plain CSS.
   `@media (prefers-reduced-motion: reduce)` rule in `src/styles.css` stops CSS animation.
 - **Touch devices.** No cursor tilt and no magnetic pull (`useFinePointer` in `src/pages/homeMotion.jsx`).
 - **Bundle.** Owner, operator and homepage motion code sits in lazy chunks, and so does the cart sheet.
-  The main bundle carries only `m`, `LazyMotion`, `MotionConfig` and `MotionButton`.
+  The main bundle carries only `m`, `LazyMotion`, `MotionConfig`, `MotionButton` and `CupFill` (the order
+  status page loads with it).
 - **Never `mode="popLayout"`.** It injects a `<style>` tag, which the CSP blocks.
+- **No endless loops on guest ordering or owner screens.** Pulses run a few times and stop. The only
+  loops left there are loading indicators (the busy spinner, skeleton shimmer) and the order page's
+  live dot.
 
 ## Homepage (`src/pages/Home.jsx`, `src/pages/homeMotion.jsx`, `src/pages/home.css`)
 
@@ -46,7 +50,11 @@ Anything CSS can do alone is plain CSS.
 | Navbar: compact with blur and shadow after 80 px; hides on scroll down, shows on scroll up | `NavBar` (`.cq-navbar`, `.cq-navbg`) |
 | Orange scroll-progress bar | `ScrollProgress` (`.cq-progress`) |
 | Rotating word in the headline | `RotatingWord` |
-| Cursor trail, scan beam, live demo (kept) | `useCursorTrail`, home.css |
+| QR code builds itself, the beam scans once, "Order received" pops | `<QrBuild>` (below) |
+| Hand-drawn underline under one word in five headings | `<DrawUnderline>` (below) |
+| A kitchen ticket prints as "How it works" scrolls | `<PrintedTicket>` (below) |
+| Demo: the order number flips in; a cup fills with the order; the Ready badge pulses twice | `<FlipNumber>`, `<CupFill>` (below), `.badge-pulse` |
+| Cursor trail, live demo (kept) | `useCursorTrail`, home.css |
 
 ## Buttons (`src/components/MotionButton.jsx`, `src/styles.css` → "button press feel")
 
@@ -71,7 +79,8 @@ Busy and done states are used on these buttons:
 | Add button pops on tap; "+1" floats up; cart count bumps | `src/pages/Menu.jsx` (`PRESS`, `PlusOne`, `.cart-count`) |
 | Cart sheet slides up on a spring over a fading backdrop and slides down on close | `src/components/CartSheet.jsx` (loaded lazily with the first item) |
 | Cart lines animate in and out; quantity bumps | `CartSheet.jsx` (`m.li`, `LINE_EXIT`, `.qty-num`) |
-| Order status: the active step pulses, the line fills, a check draws in when ready | `src/pages/OrderStatus.jsx`, `.timeline-*`, `.tick-draw` in styles.css |
+| Order status: a cup fills with the order and the Ready badge pulses twice | `<CupFill>` (below), `.cup-badge` in styles.css |
+| Order status: the active step pulses three times, the line fills, a check draws in when ready | `src/pages/OrderStatus.jsx`, `.timeline-*`, `.tick-draw` in styles.css |
 | 150 ms fade between routes | `RouteFade` in `src/main.jsx` |
 
 ## Owner and operator (no parallax, no magnetic buttons)
@@ -82,3 +91,91 @@ Busy and done states are used on these buttons:
 | Payment chip and badge ease into their new colour | `.pay-chip`, `.badge` transition |
 | Tab switches (staff sections, Paid / Unpaid) fade in | `.tab-fade` (`key` remount) in Admin.jsx |
 | Sales numbers count up once, as they come into view | `CountUp` in Admin.jsx |
+| A new order's number flips once (with the highlight) | `<FlipNumber whole>` (below) in Admin.jsx |
+
+## Reusable components (`src/components/motion/`)
+
+Each one shows its finished state on the server render, with reduced motion, and before Motion has
+loaded. To switch one off, pass `off` (or remove the component: the markup around it does not depend on
+it).
+
+### `<QrBuild>`: the hero QR code builds itself
+
+Used in `Hero` (src/pages/Home.jsx); styles in home.css (`.qb*`, `.cq-scanline`, `.cq-ok`).
+
+| Prop | Default | |
+| --- | --- | --- |
+| `pill` | `"Order received"` | Text of the green pill that pops at the end |
+| `label` | `"Illustration of a QR code"` | Accessible name of the code |
+| `off` | `false` | No intro: the finished code and the pill |
+
+How it runs:
+
+- **The build.** About 105 squares (a 21 × 21 CSS grid of spans plus three finder patterns) start up to
+  60 px off, turned and transparent. They fly in on a spring, 10 ms apart, from the centre out.
+- **Then.** The beam scans once, then the pill pops.
+- **Replay.** It replays only after the card has been fully out of view.
+- **Before the script.** CSS hides the squares only until the script takes over, and shows them by
+  itself at 3.5 s if it never does. Squares are HTML, not SVG, so their transforms run on the
+  compositor (animating SVG children cost about 500 ms of Lighthouse TBT).
+
+### `<DrawUnderline>`: a hand-drawn underline
+
+Used on "orders", "watch", "busy", "CornerQR" and "free" in the homepage headings (one per heading).
+Styles: `.du`, `.du-line` in home.css.
+
+| Prop | Default | |
+| --- | --- | --- |
+| `children` | | The word to underline |
+| `delay` | `0.35` | Seconds after the heading appears |
+| `off` | `false` | The word with no line |
+
+The wavy orange path (#c2410c) draws from `pathLength` 0 to 1 over 0.6 s, once. It follows the
+`<Reveal>` / `<Item>` around it. On its own, or with reduced motion, the line is simply there.
+
+### `<PrintedTicket>`: a ticket that prints as you scroll
+
+Used in `HowItWorks`. On wide screens it sits beside the steps (`.tk-side`) and follows the story's
+progress. On phones it sits after them (`.tk-inline`) and follows its own position. Styles: `.tk*` in
+home.css.
+
+| Prop | Default | |
+| --- | --- | --- |
+| `progress` | its own scroll | A 0–1 MotionValue to follow |
+| `className` | `""` | Extra classes |
+| `off` | `false` | The finished ticket, no movement |
+
+The slip slides out of the slot by 35% of the progress. Then each line (three items, the order number,
+"Preparing") fades and rises in, one every 13%.
+
+### `<FlipNumber>`: a departure-board order number
+
+Used in the homepage demo (character by character) and on owner board cards (`whole`, only for a newly
+arrived order). Styles: `.flip-chars`, `.flip-ch` in styles.css.
+
+| Prop | Default | |
+| --- | --- | --- |
+| `value` | | The number as shown |
+| `flipKey` | none | Order id: a key that has flipped never flips again in this page |
+| `whole` | `false` | One quick flip of the whole number |
+| `stagger` | `0.04` | Seconds between characters |
+| `off` | `false` | No flip |
+
+It flips (rotateX with perspective) only on first mount, never on re-renders.
+
+### `<CupFill>`: a cup that fills with the order
+
+Used on the order status page (beside the status badge) and in the homepage demo. Styles: `.cup*` in
+styles.css.
+
+| Prop | Default | |
+| --- | --- | --- |
+| `status` | | `new` 25%, `preparing` 60%, `ready` 100%, `served` 100% plus a check; anything else renders nothing |
+| `size` | `40` | Pixels |
+| `off` | `false` | The level is set with no movement |
+
+Details:
+
+- **The fill.** An amber layer scaled on Y, clipped to the cup.
+- **Served.** A check draws in with `pathLength`.
+- **Ready.** The badge beside it pulses twice, then stops (`.cup-badge.ready`, `.badge-pulse`).

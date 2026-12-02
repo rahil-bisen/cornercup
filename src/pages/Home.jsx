@@ -15,6 +15,11 @@ import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
+import DrawUnderline from "../components/motion/DrawUnderline.jsx";
+import QrBuild from "../components/motion/QrBuild.jsx";
+import PrintedTicket from "../components/motion/PrintedTicket.jsx";
+import FlipNumber from "../components/motion/FlipNumber.jsx";
+import CupFill from "../components/motion/CupFill.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
 // Every effect on this page is listed in ANIMATION.md.
@@ -286,23 +291,7 @@ function Hero({ mode, setMode }) {
               <div className="cq-qrcard">
                 <p className="cq-eyebrow cq-accent">{mode === "table" ? "Table 7" : "Counter pickup"}</p>
                 <p className="cq-h cq-qrtitle">Scan to order</p>
-                <div className="cq-qrbox">
-                  <svg viewBox="0 0 200 200" role="img" aria-label="Illustration of a QR code">
-                    <rect width="200" height="200" rx="14" fill="#fff" />
-                    <g fill="#241711"><rect x="16" y="16" width="52" height="52" rx="6" /><rect x="132" y="16" width="52" height="52" rx="6" /><rect x="16" y="132" width="52" height="52" rx="6" /></g>
-                    <g fill="#fff"><rect x="26" y="26" width="32" height="32" rx="3" /><rect x="142" y="26" width="32" height="32" rx="3" /><rect x="26" y="142" width="32" height="32" rx="3" /></g>
-                    <g fill="#241711"><rect x="35" y="35" width="14" height="14" rx="2" /><rect x="151" y="35" width="14" height="14" rx="2" /><rect x="35" y="151" width="14" height="14" rx="2" />
-                      <rect x="82" y="16" width="12" height="12" /><rect x="100" y="28" width="12" height="12" /><rect x="82" y="46" width="12" height="12" /><rect x="108" y="52" width="12" height="12" /><rect x="16" y="82" width="12" height="12" /><rect x="40" y="88" width="12" height="12" /><rect x="82" y="82" width="12" height="12" /><rect x="104" y="94" width="12" height="12" /><rect x="132" y="82" width="12" height="12" /><rect x="160" y="94" width="12" height="12" /><rect x="82" y="116" width="12" height="12" /><rect x="108" y="126" width="12" height="12" /><rect x="136" y="116" width="12" height="12" /><rect x="82" y="150" width="12" height="12" /><rect x="104" y="166" width="12" height="12" /><rect x="132" y="146" width="12" height="12" /><rect x="156" y="136" width="12" height="12" /><rect x="164" y="164" width="12" height="12" /></g>
-                  </svg>
-                  <div className="cq-scanline" aria-hidden="true" />
-                  <i className="cq-brk cq-tl" aria-hidden="true" /><i className="cq-brk cq-tr" aria-hidden="true" /><i className="cq-brk cq-bl" aria-hidden="true" /><i className="cq-brk cq-br" aria-hidden="true" />
-                </div>
-                <div className="cq-okrow">
-                  <span className="cq-ok" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e7a24a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5 9-10" /></svg>
-                    Scanned · menu opened
-                  </span>
-                </div>
+                <QrBuild />
                 <p className="cq-hint">{mode === "table" ? "Point your camera. The menu opens instantly at your table." : "Scan at the counter, order, then collect when your number is called."}</p>
                 <div className="cq-seg" role="group" aria-label="Choose how the café serves">
                   <button type="button" aria-pressed={mode === "table"} className={mode === "table" ? "on" : ""} onClick={() => setMode("table")}>Table service</button>
@@ -352,6 +341,7 @@ function HowItWorks() {
           <p className="cq-storylabel">Step {active + 1} of {HOW.length}</p>
           <div className="cq-storyline cq-storyline-y"><m.div style={mounted ? { scaleY: progress } : undefined} /></div>
           <div className="cq-storyline cq-storyline-x"><m.div style={mounted ? { scaleX: progress } : undefined} /></div>
+          <PrintedTicket progress={progress} className="tk-side" />
         </div>
         <ol className="cq-storysteps">
           {HOW.map(([t, d], i) => (
@@ -362,6 +352,7 @@ function HowItWorks() {
             </li>
           ))}
         </ol>
+        <PrintedTicket className="tk-inline" />
       </div>
     </section>
   );
@@ -450,7 +441,7 @@ export default function Home() {
         <Reveal group className="cq-split">
           <div>
             <Item as="p" className="cq-eyebrow cq-accent">What is CornerQR</Item>
-            <Item as="h2" className="cq-h cq-h2">A QR menu that takes orders, not just shows a menu</Item>
+            <Item as="h2" className="cq-h cq-h2">A QR menu that takes <DrawUnderline>orders</DrawUnderline>, not just shows a menu</Item>
           </div>
           <div className="cq-copy">
             <Item as="p">Most QR menus are a PDF. CornerQR is a full ordering system for cafés. Your guests browse a live menu, add items to a cart, and pay online or at the counter. You see each order the moment it is placed, with an order number, and move it from new to preparing to ready.</Item>
@@ -464,7 +455,7 @@ export default function Home() {
       <section id="try" className="cq-wrap cq-sec">
         <Reveal group>
           <Item as="p" className="cq-eyebrow cq-accent">Try it yourself</Item>
-          <Item as="h2" className="cq-h cq-h2">Order as a guest, then watch the café screen</Item>
+          <Item as="h2" className="cq-h cq-h2">Order as a guest, then <DrawUnderline>watch</DrawUnderline> the café screen</Item>
           <Item as="p" className="cq-sub">Tap items, place the order, and see exactly what your team would see. This is an example menu, not a real order.</Item>
         </Reveal>
         <Reveal group className="cq-demo">
@@ -495,7 +486,7 @@ export default function Home() {
             {stage > 0 ? (
               <>
                 <div className="cq-order">
-                  <div className="cq-orderhead"><span className="cq-h cq-ordernum">Order #24</span><span className="cq-badge">{STEPS[stage - 1]}</span></div>
+                  <div className="cq-orderhead"><span className="cq-h cq-ordernum">Order <FlipNumber value="#24" /></span><span className="cq-orderstate"><CupFill status={["new", "preparing", "ready"][stage - 1]} size={36} /><span className={stage === 3 ? "cq-badge badge-pulse" : "cq-badge"}>{STEPS[stage - 1]}</span></span></div>
                   <p>{lines}</p>
                   <div className="cq-steps">
                     {STEPS.map((l, i) => (
@@ -519,7 +510,7 @@ export default function Home() {
         <div className="cq-wrap cq-bandin">
           <Reveal group>
             <Item as="p" className="cq-eyebrow cq-accent">Built for cafés</Item>
-            <Item as="h2" className="cq-h cq-h2">Everything a busy counter needs</Item>
+            <Item as="h2" className="cq-h cq-h2">Everything a <DrawUnderline>busy</DrawUnderline> counter needs</Item>
           </Reveal>
           <Reveal group className="cq-feats">
             {FEATURES.map(([t, d]) => (
@@ -530,7 +521,7 @@ export default function Home() {
       </section>
 
       <section className="cq-wrap cq-sec">
-        <Reveal as="h2" className="cq-h cq-h2">Paper menu vs CornerQR</Reveal>
+        <Reveal as="h2" className="cq-h cq-h2">Paper menu vs <DrawUnderline>CornerQR</DrawUnderline></Reveal>
         <Reveal group className="cq-table" role="table" aria-label="Paper menu compared with CornerQR">
           <div className="cq-tr cq-th" role="row"><div role="columnheader" /><div role="columnheader">Paper menu</div><div role="columnheader" className="cq-amber">CornerQR</div></div>
           {COMPARE.map(([a, b, c]) => (
@@ -564,7 +555,7 @@ export default function Home() {
       <section id="pricing" className="cq-wrap cq-sec">
         <Reveal group>
           <Item as="p" className="cq-eyebrow cq-accent">Pricing</Item>
-          <Item as="h2" className="cq-h cq-h2">Start free, pay when it works for you</Item>
+          <Item as="h2" className="cq-h cq-h2">Start <DrawUnderline>free</DrawUnderline>, pay when it works for you</Item>
           <Item as="p" className="cq-sub">CornerQR charges cafés a flat monthly subscription for the software. Prices are in Indian rupees.</Item>
         </Reveal>
         <Reveal group className="cq-plans">
