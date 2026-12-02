@@ -266,6 +266,9 @@ export default function OrderStatus() {
         <p className="muted">
           {pickup ? "Pickup" : order.tableLabel} · placed {clockTime(order.createdAt)}
         </p>
+        {!needsPayment && !cancelled && (order.status === "new" || order.status === "preparing") && (
+          <SentToKitchen orderId={order.id} />
+        )}
       </header>
 
       {/* The number a guest holds up for staff, or reads when it is called, is the largest thing on the
@@ -380,5 +383,27 @@ export default function OrderStatus() {
         )}
       </div>
     </main>
+  );
+}
+
+// Orders whose "sent to kitchen" moment already played on this page load: polling and refreshes
+// re-render the header, and the moment must not replay.
+const sentPlayed = new Set();
+
+// Paid (or paying at the counter) and with the kitchen: a green circle draws in, a tick draws itself,
+// then a "Sent to kitchen" pill rises in. Once per order; afterwards it is simply shown.
+function SentToKitchen({ orderId }) {
+  const [play] = useState(() => !sentPlayed.has(orderId));
+  useEffect(() => {
+    sentPlayed.add(orderId);
+  }, [orderId]);
+  return (
+    <p className={play ? "sent-row play" : "sent-row"}>
+      <svg className="sent-tick" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true" focusable="false">
+        <circle cx="20" cy="20" r="17" pathLength="1" />
+        <path d="M12.5 20.5l5 5 10-11" pathLength="1" />
+      </svg>
+      <span className="sent-pill">Sent to kitchen</span>
+    </p>
   );
 }

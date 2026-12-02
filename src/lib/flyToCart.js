@@ -13,9 +13,13 @@ export function flyToCart(button) {
   // wait one frame: on the first add the cart bar has only just been rendered
   requestAnimationFrame(() => {
     const target = document.querySelector(".cart-count") || document.querySelector(".cart-bar");
-    const to = target
+    let to = target
       ? target.getBoundingClientRect()
       : { left: innerWidth / 2 - 10, top: innerHeight - 40, width: 20, height: 20 };
+    // On the first add the cart bar is still sliding up: aim where it comes to rest.
+    const wrap = target && target.closest(".cart-bar-wrap");
+    const slide = wrap ? new DOMMatrixReadOnly(getComputedStyle(wrap).transform).m42 : 0;
+    if (slide) to = { left: to.left, top: to.top - slide, width: to.width, height: to.height };
 
     const size = 44;
     const ball = document.createElement("div");
