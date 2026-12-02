@@ -364,7 +364,15 @@ test("a checkout retry returns the same working token", { skip }, async (t) => {
       const raceKey = crypto.randomUUID();
       const results = await Promise.all([place(cafe, raceKey), place(cafe, raceKey), place(cafe, raceKey)]);
       const payloads = [];
-      for (const res of results) {
+      for (let res of results) {
+        // A retry that lands while the first attempt is still being written is told "still finishing,
+        // try again in a second" (409 checkout_in_progress, Retry-After 1), and the guest retries.
+        if (res.status === 409) {
+          const body = await res.json();
+          assert.equal(body.code, "checkout_in_progress", `race answered 409 ${body.code}`);
+          await new Promise((r) => setTimeout(r, Number(res.headers.get("retry-after") || 1) * 1000));
+          res = await place(cafe, raceKey);
+        }
         assert.ok([200, 201].includes(res.status), `race answered ${res.status}`);
         payloads.push(await res.json());
       }
