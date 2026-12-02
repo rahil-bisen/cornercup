@@ -303,7 +303,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="cq-wrap cq-narrow cq-sec">
+      <section className="cq-wrap cq-sec">
         <h2 className="cq-h cq-h2 cq-rv">Paper menu vs CornerQR</h2>
         <div className="cq-table cq-rv" role="table" aria-label="Paper menu compared with CornerQR">
           <div className="cq-tr cq-th" role="row"><div role="columnheader" /><div role="columnheader">Paper menu</div><div role="columnheader" className="cq-amber">CornerQR</div></div>
