@@ -87,7 +87,15 @@ export async function cashfreeApi(env, path, { method = "GET", body, fetchImpl =
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      console.error("Cashfree API call failed", { path, method, status: response.status, code: data && data.code });
+      // Cashfree's own reason (never contains our keys), so a rejection can be diagnosed from the logs.
+      console.error("Cashfree API call failed", {
+        path,
+        method,
+        status: response.status,
+        code: data && data.code,
+        type: data && data.type,
+        message: data && data.message ? String(data.message).slice(0, 300) : null,
+      });
     }
     return { ok: response.ok, status: response.status, data };
   } catch (err) {
