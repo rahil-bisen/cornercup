@@ -162,9 +162,10 @@
 /* Fixed navigation. The backdrop is its own layer: it fades in and shortens (scaleY) when compact,
    while the links move up, so only transform and opacity change. */
 .cq-navbar{position:fixed;top:0;left:0;right:0;z-index:50;color:var(--cq-cream)}
-.cq-navbg{position:absolute;inset:0;background:rgba(36,23,17,.8);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);box-shadow:0 10px 30px rgba(20,10,5,.2);opacity:0;transform-origin:50% 0;transition:opacity .3s ease,transform .3s ease}
+.cq-navbg{position:absolute;inset:0;background:rgba(36,23,17,.8);box-shadow:0 10px 30px rgba(20,10,5,.2);opacity:0;transform-origin:50% 0;transition:opacity .3s ease,transform .3s ease}
 .cq-navbar .cq-nav{position:relative;padding-top:28px;padding-bottom:14px;transition:transform .3s ease}
-.cq-navbar.compact .cq-navbg{opacity:1;transform:scaleY(.786)}
+/* The blur is costly to paint, so it exists only once the bar is showing. */
+.cq-navbar.compact .cq-navbg{opacity:1;transform:scaleY(.786);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
 .cq-navbar.compact .cq-nav{transform:translateY(-16px)}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){
