@@ -1794,6 +1794,18 @@ button {
   }
 }
 
+/* <FlipNumber> (src/components/motion/FlipNumber.jsx): characters flip up like a departure board. */
+.flip-chars {
+  display: inline-block;
+  perspective: 400px;
+}
+
+.flip-ch {
+  display: inline-block;
+  transform-origin: 50% 60%;
+  backface-visibility: hidden;
+}
+
 /* ----------------------------------------------------------------- print */
 
 @media print {
