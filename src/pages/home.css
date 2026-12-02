@@ -254,3 +254,7 @@ html{scroll-behavior:smooth}
 }
 
 @media (max-width:640px){.cq-split{gap:24px}.cq-cards,.cq-feats,.cq-plans{margin-top:28px}}
+/* <DrawUnderline> (src/components/motion/DrawUnderline.jsx): a wavy orange line under one word. */
+.du{position:relative;display:inline-block;white-space:nowrap}
+.du-line{position:absolute;left:-3%;bottom:-.16em;width:106%;height:.3em;overflow:visible;pointer-events:none}
+.du-line path{fill:none;stroke:#c2410c;stroke-width:3px;stroke-linecap:round;vector-effect:non-scaling-stroke}

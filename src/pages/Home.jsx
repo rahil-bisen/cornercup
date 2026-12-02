@@ -15,6 +15,7 @@ import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
+import DrawUnderline from "../components/motion/DrawUnderline.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
 // Every effect on this page is listed in ANIMATION.md.
@@ -450,7 +451,7 @@ export default function Home() {
         <Reveal group className="cq-split">
           <div>
             <Item as="p" className="cq-eyebrow cq-accent">What is CornerQR</Item>
-            <Item as="h2" className="cq-h cq-h2">A QR menu that takes orders, not just shows a menu</Item>
+            <Item as="h2" className="cq-h cq-h2">A QR menu that takes <DrawUnderline>orders</DrawUnderline>, not just shows a menu</Item>
           </div>
           <div className="cq-copy">
             <Item as="p">Most QR menus are a PDF. CornerQR is a full ordering system for cafés. Your guests browse a live menu, add items to a cart, and pay online or at the counter. You see each order the moment it is placed, with an order number, and move it from new to preparing to ready.</Item>
@@ -464,7 +465,7 @@ export default function Home() {
       <section id="try" className="cq-wrap cq-sec">
         <Reveal group>
           <Item as="p" className="cq-eyebrow cq-accent">Try it yourself</Item>
-          <Item as="h2" className="cq-h cq-h2">Order as a guest, then watch the café screen</Item>
+          <Item as="h2" className="cq-h cq-h2">Order as a guest, then <DrawUnderline>watch</DrawUnderline> the café screen</Item>
           <Item as="p" className="cq-sub">Tap items, place the order, and see exactly what your team would see. This is an example menu, not a real order.</Item>
         </Reveal>
         <Reveal group className="cq-demo">
@@ -519,7 +520,7 @@ export default function Home() {
         <div className="cq-wrap cq-bandin">
           <Reveal group>
             <Item as="p" className="cq-eyebrow cq-accent">Built for cafés</Item>
-            <Item as="h2" className="cq-h cq-h2">Everything a busy counter needs</Item>
+            <Item as="h2" className="cq-h cq-h2">Everything a <DrawUnderline>busy</DrawUnderline> counter needs</Item>
           </Reveal>
           <Reveal group className="cq-feats">
             {FEATURES.map(([t, d]) => (
@@ -530,7 +531,7 @@ export default function Home() {
       </section>
 
       <section className="cq-wrap cq-sec">
-        <Reveal as="h2" className="cq-h cq-h2">Paper menu vs CornerQR</Reveal>
+        <Reveal as="h2" className="cq-h cq-h2">Paper menu vs <DrawUnderline>CornerQR</DrawUnderline></Reveal>
         <Reveal group className="cq-table" role="table" aria-label="Paper menu compared with CornerQR">
           <div className="cq-tr cq-th" role="row"><div role="columnheader" /><div role="columnheader">Paper menu</div><div role="columnheader" className="cq-amber">CornerQR</div></div>
           {COMPARE.map(([a, b, c]) => (
@@ -564,7 +565,7 @@ export default function Home() {
       <section id="pricing" className="cq-wrap cq-sec">
         <Reveal group>
           <Item as="p" className="cq-eyebrow cq-accent">Pricing</Item>
-          <Item as="h2" className="cq-h cq-h2">Start free, pay when it works for you</Item>
+          <Item as="h2" className="cq-h cq-h2">Start <DrawUnderline>free</DrawUnderline>, pay when it works for you</Item>
           <Item as="p" className="cq-sub">CornerQR charges cafés a flat monthly subscription for the software. Prices are in Indian rupees.</Item>
         </Reveal>
         <Reveal group className="cq-plans">
