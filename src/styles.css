@@ -634,13 +634,11 @@ button {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fade 0.16s ease;
 }
 
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
+/* Closing: the sheet is sliding away (CartSheet), so taps go through to the menu. */
+.sheet-backdrop.leaving {
+  pointer-events: none;
 }
 
 .sheet {
@@ -652,13 +650,6 @@ button {
   background: var(--cream);
   border-radius: 24px 24px 0 0;
   box-shadow: 0 -20px 50px -20px rgba(0, 0, 0, 0.4);
-  animation: rise 0.2s ease;
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(24px);
-  }
 }
 
 .sheet-grip {
@@ -861,8 +852,22 @@ button {
   background: var(--line);
 }
 
-.timeline-step.done::before {
+/* The line fills (scaleY) as each step completes, instead of switching colour at once. */
+.timeline-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 38px;
+  bottom: -6px;
+  width: 2px;
   background: var(--sage);
+  transform: scaleY(0);
+  transform-origin: 50% 0;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.timeline-step.done::after {
+  transform: scaleY(1);
 }
 
 .timeline-dot {
@@ -886,10 +891,50 @@ button {
 }
 
 .timeline-step.active .timeline-dot {
+  position: relative;
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
   box-shadow: 0 0 0 4px rgba(180, 80, 44, 0.16);
+}
+
+/* The step in progress pulses: a ring that grows and fades (transform and opacity only). */
+.timeline-step.active .timeline-dot::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  animation: dot-pulse 1.8s ease-out infinite;
+}
+
+@keyframes dot-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.tick-draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: tick-draw 0.5s 0.15s ease-out forwards;
+}
+
+@keyframes tick-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tick-draw path {
+    stroke-dashoffset: 0;
+  }
 }
 
 .timeline-step.todo strong {
@@ -1210,6 +1255,7 @@ button {
 }
 
 .order-card {
+  position: relative;
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1634,6 +1680,113 @@ button {
   }
 }
 
+/* ------------------------------------------------------ button press feel */
+/* <MotionButton> / <MotionLink> (src/components/MotionButton.jsx). Motion drives the lift, press and
+   arrow; these rules hold the pieces it animates. Only transform and opacity ever move. */
+.mb {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mb-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 0.15s ease;
+}
+
+.mb-label.mb-hide {
+  opacity: 0;
+}
+
+.mb-arrow {
+  display: inline-block;
+}
+
+.mb-state {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: mb-fade 0.18s ease-out;
+}
+
+@keyframes mb-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.mb-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: mb-spin 0.7s linear infinite;
+}
+
+@keyframes mb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mb-ripple {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+  animation: mb-ripple 0.6s ease-out forwards;
+}
+
+@keyframes mb-ripple {
+  from {
+    transform: scale(0);
+    opacity: 0.35;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.mb-shine {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.32) 50%, transparent 70%);
+  transform: translateX(-120%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mb-primary:hover .mb-shine {
+    transform: translateX(120%);
+    transition: transform 0.75s ease;
+  }
+}
+
+/* Every other .btn in the ordering and owner screens: the same squeeze on press, released on a spring
+   (Motion's spring(0.25, 0.3) as a CSS linear() curve), with no JavaScript. */
+.btn:not(.mb) {
+  transition: transform 550ms linear(0, 0.1654, 0.4677, 0.7368, 0.9162, 1.0096, 1.043, 1.0437, 1.0315, 1.0177, 1.0074, 1.0012, 0.9985, 1, 0.9982, 0.9989, 0.9995, 1),
+    background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:not(.mb):active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 0.1s, 0.15s, 0.15s, 0.15s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
@@ -1918,6 +2071,13 @@ button {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* A chip changing state (unpaid to paid) eases into its new colour. Colour, not transform: a tiny
+   paint, no layout. */
+.pay-chip,
+.badge {
+  transition: background-color 0.35s ease, color 0.35s ease;
 }
 
 .pay-chip {
@@ -2206,18 +2366,46 @@ button {
   font-weight: 700;
 }
 
+/* A new order slides in from above, and a warm tint over it fades out over 1.5s (transform and
+   opacity only). The accent border stays until the owner clears the "new" banner. */
 .order-card.is-new {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(200, 90, 40, 0.16);
-  animation: board-flash 1.6s ease-out 2;
+  animation: card-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-@keyframes board-flash {
-  0% {
-    background: #fdf1e7;
+.order-card.is-new::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(231, 162, 74, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  animation: card-glow 1.5s ease-out;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
   }
-  100% {
-    background: var(--white);
+}
+
+@keyframes card-glow {
+  from {
+    opacity: 1;
+  }
+}
+
+/* Switching a staff tab (or Paid / Unpaid) fades the new view in. */
+.tab-fade {
+  animation: tab-fade 0.18s ease-out;
+}
+
+@keyframes tab-fade {
+  from {
+    opacity: 0;
   }
 }
 
@@ -2720,11 +2908,27 @@ img {
 }
 
 .menu-foot {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   margin-top: 5px;
   min-height: 44px;
+}
+
+/* The "+1" that floats up from an add button (Menu.jsx). */
+.plus-one {
+  position: absolute;
+  right: 12px;
+  top: -6px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.qty-num {
+  display: inline-block;
 }
 
 .menu-price {

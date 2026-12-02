@@ -1,6 +1,7 @@
 /* CornerQR marketing homepage. Everything is scoped under .cqhome so it cannot touch the ordering pages. */
 .cqhome{color-scheme:light;--cq-accent:#c2410c;--cq-amber:#e7a24a;--cq-ink:#241711;--cq-cream:#fbf3e8;--cq-line:#e6d4bb;--cq-soft:#5a4435;--cq-gap:clamp(56px,8vw,96px);
-  background:var(--cq-cream);color:var(--cq-ink);font-family:var(--font-body,system-ui,sans-serif);overflow-x:hidden;line-height:1.5}
+  background:var(--cq-cream);color:var(--cq-ink);font-family:var(--font-body,system-ui,sans-serif);overflow-x:hidden;overflow-x:clip;line-height:1.5}
+.cqhome [id]{scroll-margin-top:72px}
 .cqhome *{box-sizing:border-box}
 .cqhome a{color:inherit;text-decoration:none}
 .cqhome button{font:inherit;cursor:pointer;border:0}
@@ -13,8 +14,9 @@
 .cq-b{font-weight:600}.cq-small{font-size:14px;color:#6b5546}.cq-mute{color:#6b5546}
 
 /* buttons */
-.cq-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;border-radius:999px;font-weight:600;font-size:16px;transition:transform .2s ease,filter .2s ease}
-.cq-btn:hover{transform:translateY(-3px) scale(1.02);filter:brightness(1.07)}
+/* Lift, press, shine, arrow and ripple come from <MotionButton>/<MotionLink> (src/components/MotionButton.jsx). */
+.cq-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;border-radius:999px;font-weight:600;font-size:16px;transition:filter .2s ease}
+.cq-btn:hover{filter:brightness(1.07)}
 .cq-btn-sm{min-height:42px;padding:0 20px;font-size:15px}
 .cq-btn-accent{background:var(--cq-accent);color:#fff}
 .cq-btn-light{background:var(--cq-cream);color:var(--cq-ink)}
@@ -24,22 +26,23 @@
 .cq-full{width:100%;margin-top:18px}
 
 /* hero */
-.cq-hero{position:relative;color:var(--cq-cream);padding:28px 0 96px;overflow:hidden;
+.cq-hero{position:relative;color:var(--cq-cream);padding:84px 0 96px;overflow:hidden;
   background:radial-gradient(60% 60% at 78% 30%,rgba(194,65,12,.45),transparent 70%),radial-gradient(50% 50% at 8% 100%,rgba(231,162,74,.25),transparent 70%),#241711}
-.cq-hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(251,243,232,.09) 1.4px,transparent 1.4px);background-size:36px 36px;pointer-events:none}
+/* The dot grid is its own layer so it can drift behind the text as the hero scrolls away. */
+.cq-dots{position:absolute;inset:-40px 0 0;background-image:radial-gradient(rgba(251,243,232,.09) 1.4px,transparent 1.4px);background-size:36px 36px;pointer-events:none}
 .cq-hero .cq-wrap{position:relative}
 .cq-nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
 .cq-logo{display:flex;align-items:center;gap:10px;font-size:24px;flex:none}
 .cq-logo .cq-h{color:var(--cq-cream)}
 .cq-links{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;font-size:15px;font-weight:500}
-.cq-herogrid{display:flex;flex-wrap:wrap;gap:48px;align-items:center;margin-top:84px}
+.cq-herogrid{display:flex;flex-wrap:wrap;gap:48px;align-items:center;margin-top:70px}
 .cq-herotext{flex:1 1 520px;min-width:0}
 .cq-title{font-size:clamp(48px,8.2vw,112px);line-height:.98;letter-spacing:-.04em}
 .cq-lede{margin:24px 0 0;font-size:20px;line-height:1.55;max-width:560px;color:#e9dccb}
 .cq-cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:36px}
 .cq-center{justify-content:center}
 .cq-fine{margin:22px 0 0;font-size:14px;color:#c9b8a4}
-.cq-cardwrap{flex:0 1 340px;min-width:260px;margin:0 auto}
+.cq-cardwrap{flex:0 1 340px;min-width:260px;margin:0 auto;perspective:1000px}
 .cq-qrcard{background:var(--cq-cream);color:var(--cq-ink);border-radius:28px;padding:28px;box-shadow:0 30px 70px rgba(0,0,0,.45);animation:cq-floaty 6s ease-in-out infinite}
 .cq-qrcard .cq-eyebrow{margin:0;font-size:12px;letter-spacing:.14em}
 .cq-qrtitle{font-size:26px;margin-top:6px!important}
@@ -67,7 +70,20 @@
 .cq-cards{display:flex;flex-wrap:wrap;gap:24px;margin-top:36px}
 .cq-card{flex:1 1 280px;min-width:0;background:#fff;border-radius:22px;padding:32px;box-shadow:0 1px 0 #ecdcc6}
 .cq-card p{margin:10px 0 0;line-height:1.6;color:var(--cq-soft)}
-.cq-num{font-family:var(--font-display,Georgia,serif);font-weight:700;font-size:110px;line-height:.9;color:transparent;-webkit-text-stroke:2px #d8c0a0;letter-spacing:-.04em}
+.cq-storygrid{display:grid;grid-template-columns:minmax(200px,280px) 1fr;gap:48px;margin-top:36px;align-items:start}
+.cq-storyside{position:sticky;top:110px}
+.cq-storynum{position:relative;height:104px;overflow:hidden}
+.cq-storynum span{position:absolute;left:0;top:0;display:block;font-family:var(--font-display,Georgia,serif);font-weight:700;font-size:110px;line-height:.9;color:transparent;-webkit-text-stroke:2px #d0b38f;letter-spacing:-.04em}
+.cq-storylabel{margin:12px 0 0;font-weight:600;color:var(--cq-soft)}
+.cq-storyline{border-radius:4px;overflow:hidden;background:#ecdcc6}
+.cq-storyline>div{width:100%;height:100%;background:var(--cq-accent)}
+.cq-storyline-y{width:4px;height:180px;margin-top:20px}.cq-storyline-y>div{transform-origin:50% 0;transform:scaleY(0)}
+.cq-storyline-x{display:none;height:4px}.cq-storyline-x>div{transform-origin:0 50%;transform:scaleX(0)}
+.cq-storysteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:24px}
+.cq-step{transition:opacity .35s ease,transform .35s ease,box-shadow .35s ease}
+.armed .cq-step{opacity:.45;transform:scale(.97)}
+.armed .cq-step.on{opacity:1;transform:none;box-shadow:0 18px 40px rgba(60,30,10,.1)}
+.cq-stepno{margin:0!important;font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--cq-accent)!important}
 
 /* try it */
 .cq-demo{display:flex;flex-wrap:wrap;gap:24px;margin-top:36px;align-items:stretch}
@@ -103,6 +119,7 @@
 .cq-table{margin-top:28px;border-radius:22px;overflow:hidden;border:1px solid var(--cq-line);background:#fff}
 .cq-tr{display:flex;flex-wrap:wrap;border-top:1px solid #f0e3d0}.cq-tr>div{flex:1 1 200px;padding:16px 22px}
 .cq-th{background:var(--cq-ink);color:var(--cq-cream);font-weight:600;border-top:0}
+.cqhome .cq-yes{display:flex;align-items:center;gap:10px}.cq-tick{flex:none}
 .cq-plans{display:flex;flex-wrap:wrap;gap:24px;margin-top:40px;align-items:stretch}
 .cq-plan{flex:1 1 320px;min-width:0;background:#fff;border-radius:24px;padding:36px;box-shadow:0 1px 0 #ecdcc6}
 .cq-dark{background:var(--cq-ink);color:var(--cq-cream)}
@@ -115,8 +132,8 @@
 .cq-qa button{width:100%;min-height:64px;display:flex;justify-content:space-between;align-items:center;gap:16px;background:transparent;color:var(--cq-ink);text-align:left;font-size:18px;font-weight:600;padding:0}
 .cq-plus{font-size:26px;color:var(--cq-accent);transition:transform .25s}
 .cq-plus-open{transform:rotate(45deg)}
+.cq-answer{overflow:hidden}
 .cq-qa p{margin:0 0 20px;line-height:1.65;color:var(--cq-soft)}
-.cq-pop{animation:cq-pop .35s ease both}
 
 /* cursor trail */
 #cq-trail{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:60;transition:opacity .5s;opacity:0}
@@ -130,21 +147,34 @@
 @keyframes cq-brk{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.07)}}
 @keyframes cq-ok{0%,52%{opacity:0;transform:translateY(8px) scale(.95)}60%,92%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
 @keyframes cq-pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
-@keyframes cq-grow{from{opacity:0;translate:0 28px}to{opacity:1;translate:0 0}}
+/* The hero is in the prerendered HTML, so its entrance is CSS: it runs from the first paint, before any
+   script. Everything further down is revealed by Motion (src/pages/homeMotion.jsx). */
 .cq-fu{animation:cq-fade .8s cubic-bezier(.2,.7,.2,1) both}
-/* The hero headline is the largest thing on the page: it slides in but is visible from the first paint. */
-.cq-title.cq-fu{animation-name:cq-rise}
-.cq-d1{animation-delay:.1s}.cq-d2{animation-delay:.25s}.cq-d3{animation-delay:.4s}.cq-d4{animation-delay:.55s}.cq-d5{animation-delay:.7s}
-.cq-lift{transition:transform .25s ease,box-shadow .25s ease}
-.cq-lift:hover{transform:translateY(-6px);box-shadow:0 18px 40px rgba(60,30,10,.14)}
-@supports (animation-timeline:view()){.cq-rv{opacity:0;animation:cq-grow linear both;animation-timeline:view();animation-range:entry 0% entry 70%}}
+.cq-d1{animation-delay:.1s}.cq-d3{animation-delay:.4s}.cq-d4{animation-delay:.55s}.cq-d5{animation-delay:.7s}
+/* Headline words: transform only, so the largest thing on the page is visible from the first paint. */
+.cq-word{display:inline-block;animation:cq-rise .7s cubic-bezier(.2,.7,.2,1) both}
+.cq-w1{animation-delay:.05s}.cq-w2{animation-delay:.12s}.cq-w3{animation-delay:.19s}.cq-w4{animation-delay:.26s}
+.cq-rotin{display:inline-block}
+.cq-lift{transition:box-shadow .25s ease}
+.cq-lift:hover{box-shadow:0 18px 40px rgba(60,30,10,.14)}
+/* Reading progress along the top edge. Empty until Motion drives it. */
+.cq-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:70;background:var(--cq-accent);transform-origin:0 50%;transform:scaleX(0);pointer-events:none}
+/* Fixed navigation. The backdrop is its own layer: it fades in and shortens (scaleY) when compact,
+   while the links move up, so only transform and opacity change. */
+.cq-navbar{position:fixed;top:0;left:0;right:0;z-index:50;color:var(--cq-cream)}
+.cq-navbg{position:absolute;inset:0;background:rgba(36,23,17,.8);box-shadow:0 10px 30px rgba(20,10,5,.2);opacity:0;transform-origin:50% 0;transition:opacity .3s ease,transform .3s ease}
+.cq-navbar .cq-nav{position:relative;padding-top:28px;padding-bottom:14px;transition:transform .3s ease}
+/* The blur is costly to paint, so it exists only once the bar is showing. */
+.cq-navbar.compact .cq-navbg{opacity:1;transform:scaleY(.786);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
+.cq-navbar.compact .cq-nav{transform:translateY(-16px)}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){
-  .cq-fu,.cq-qrcard,.cq-scanline,.cq-brk,.cq-pop,.cq-order{animation:none}
-  .cq-ok{animation:none;opacity:1}.cq-rv{opacity:1!important;animation:none!important}
+  .cq-fu,.cq-word,.cq-qrcard,.cq-scanline,.cq-brk,.cq-order{animation:none}
+  .cq-ok{animation:none;opacity:1}
+  .armed .cq-step{transform:none}
   html{scroll-behavior:auto}
 }
-@media (max-width:640px){.cq-wrap{padding-left:20px;padding-right:20px}.cq-herogrid{margin-top:48px}.cq-contact{padding:48px 24px}}
+@media (max-width:640px){.cq-wrap{padding-left:20px;padding-right:20px}.cq-contact{padding:48px 24px}}
 
 /* footer and company pages */
 .cq-foot{background:var(--cq-ink);color:#c9b8a4;padding:44px 0 32px;font-size:14px}
@@ -199,8 +229,20 @@ html{scroll-behavior:smooth}
   .cq-links{flex-wrap:nowrap;gap:0}
   .cq-links a:not(.cq-btn){display:none}
   .cq-logo{font-size:21px}
-  .cq-hero{padding:20px 0 64px}
-  .cq-herogrid{margin-top:40px;gap:36px}
+  .cq-hero{padding:76px 0 64px}
+  .cq-herogrid{margin-top:26px;gap:36px}
+  .cq-navbar .cq-nav{padding-top:20px}
+  .cq-navbar.compact .cq-navbg{transform:scaleY(.8)}
+  .cq-navbar.compact .cq-nav{transform:translateY(-10px)}
+  /* A block, not a grid: a grid item can only stick within its own row. */
+  .cq-storygrid{display:block}
+  .cq-storysteps{margin-top:16px}
+  .cq-storyside{top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:10px 0;background:var(--cq-cream)}
+  .cq-storynum{width:64px;height:52px;flex:none}
+  .cq-storynum span{font-size:56px;-webkit-text-stroke-width:1.5px}
+  .cq-storylabel{margin:0;flex:none}
+  .cq-storyline-y{display:none}
+  .cq-storyline-x{display:block;flex:1}
   .cq-lede{font-size:17px}
   .cq-cta .cq-btn{flex:1 1 100%;justify-content:center;text-align:center}
 }
@@ -208,7 +250,7 @@ html{scroll-behavior:smooth}
   .cq-card,.cq-plan{padding:24px}
   .cq-phone,.cq-screen{padding:20px}
   .cq-tr>div{flex-basis:100%;padding:10px 18px}
-  .cqhome{overflow-x:hidden}
+  .cqhome{overflow-x:hidden;overflow-x:clip}
 }
 
 @media (max-width:640px){.cq-split{gap:24px}.cq-cards,.cq-feats,.cq-plans{margin-top:28px}}

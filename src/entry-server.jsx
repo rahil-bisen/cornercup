@@ -3,11 +3,14 @@
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import Home from "./pages/Home.jsx";
+import { MotionRoot } from "./lib/motionRoot.jsx";
 
 export function render() {
   return renderToString(
     <MemoryRouter initialEntries={["/"]}>
-      <Home />
+      <MotionRoot>
+        <Home />
+      </MotionRoot>
     </MemoryRouter>
   );
 }

@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { money } from "../lib/money.js";
 import TestModeNotice from "./TestModeNotice.jsx";
+import { MotionButton } from "./MotionButton.jsx";
+import { SNAPPY, SPRING, useEnter } from "../lib/motionRoot.jsx";
 
 // The sheet is mounted only while it is open, so its focus work belongs in a component that exists for
 // exactly that lifetime: moving focus in on open and returning it to whatever opened the sheet (the cart
 // bar) on close, including the close that comes from Escape or a backdrop tap.
+// It slides up on a spring over a fading backdrop and slides back down when closed: AnimatePresence keeps
+// it mounted for that exit (and removes it at once if Motion has not loaded yet).
 export default function CartSheet(props) {
-  if (!props.open) return null;
-  return <OpenCartSheet {...props} />;
+  return <AnimatePresence>{props.open && <OpenCartSheet key="sheet" {...props} />}</AnimatePresence>;
 }
+
+const LINE_EXIT = { opacity: 0, x: -24, transition: { duration: 0.18 } };
 
 function OpenCartSheet({
   lines,
@@ -46,8 +52,17 @@ function OpenCartSheet({
   const placingRef = useRef(placing);
   onCloseRef.current = onClose;
   placingRef.current = placing;
+  // While it slides away the sheet no longer takes taps, so a quick second tap reaches the menu.
+  const present = useIsPresent();
+  const fadeIn = useEnter({ opacity: 0 }, { opacity: 1 });
+  const slideUp = useEnter({ y: "100%" }, { y: 0 });
+  const lineIn = useEnter({ opacity: 0, y: 8 }, { opacity: 1, y: 0 });
+  const bump = useEnter({ scale: 1.35 }, { scale: 1 });
 
+  // Runs while the sheet is present; its cleanup (un-inert, focus back to the opener) runs as soon as
+  // the close starts, not after the slide-down, so the menu is usable straight away.
   useEffect(() => {
+    if (!present) return;
     const opener = document.activeElement;
     restoreRef.current = opener;
 
@@ -106,12 +121,23 @@ function OpenCartSheet({
       // A remount of the page (or a fired navigation) may have removed the opener already.
       if (target && typeof target.focus === "function" && document.contains(target)) target.focus();
     };
-  }, []);
+  }, [present]);
 
   return (
-    <div className="sheet-backdrop" onClick={onClose} role="presentation">
-      <div
+    <m.div
+      className={present ? "sheet-backdrop" : "sheet-backdrop leaving"}
+      onClick={onClose}
+      role="presentation"
+      inert={present ? undefined : ""}
+      {...fadeIn}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+    >
+      <m.div
         className="sheet"
+        {...slideUp}
+        exit={{ y: "100%" }}
+        transition={SPRING}
         role="dialog"
         aria-modal="true"
         aria-labelledby="cart-sheet-title"
@@ -134,13 +160,14 @@ function OpenCartSheet({
             {itemCount} {itemCount === 1 ? "item" : "items"} · check your order before sending it
           </p>
           <ul className="sheet-lines">
+            <AnimatePresence initial={false}>
             {lines.map((line) => {
               const id = line.item.id;
               const itemNote = itemNotes[id] || "";
               const noteOpen = editingNote === id || Boolean(itemNote);
               const noteField = `item-note-${id}`;
               return (
-              <li key={id} className="sheet-line">
+              <m.li key={id} className="sheet-line" {...lineIn} exit={LINE_EXIT} transition={SNAPPY}>
                 <div className="sheet-line-text">
                   <p className="sheet-line-name">{line.item.name}</p>
                   {/* The unit price only earns its line when there is more than one; at a quantity of
@@ -177,7 +204,11 @@ function OpenCartSheet({
                   >
                     −
                   </button>
-                  <span aria-live="polite">{line.qty}</span>
+                  <span aria-live="polite">
+                    <m.span key={line.qty} className="qty-num" {...bump} transition={SNAPPY}>
+                      {line.qty}
+                    </m.span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => onQty(line.item.id, line.qty + 1)}
@@ -187,9 +218,10 @@ function OpenCartSheet({
                   </button>
                 </div>
                 <span className="sheet-line-price">{money(line.item.priceCents * line.qty)}</span>
-              </li>
+              </m.li>
               );
             })}
+            </AnimatePresence>
           </ul>
 
           <label className="field">
@@ -229,14 +261,21 @@ function OpenCartSheet({
             <span className="muted">Total</span>
             <strong>{money(total)}</strong>
           </div>
-          <button type="button" className="btn primary" onClick={onPlace} disabled={placing || lines.length === 0 || orderingClosed}>
+          <MotionButton
+            className="btn primary"
+            primary
+            arrow={false}
+            status={placing ? "busy" : "idle"}
+            onClick={onPlace}
+            disabled={lines.length === 0 || orderingClosed}
+          >
             {placing ? "Sending…" : payOnline ? "Send order & pay" : "Send order"}
-          </button>
+          </MotionButton>
           <button type="button" className="link-btn center-self" onClick={onClose}>
             Add more items
           </button>
         </footer>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   );
 }
