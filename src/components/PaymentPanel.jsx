@@ -199,7 +199,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
       {error && <p className="alert" role="alert">{error}</p>}
 
       <p className="muted small center">
-        Order #{order.id} is already with the kitchen — paying now just settles the bill.
+        Order <span className="cq-copy">#{order.id}</span> is already with the kitchen — paying now just settles the bill.
       </p>
     </section>
   );

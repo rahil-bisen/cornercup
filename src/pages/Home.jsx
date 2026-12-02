@@ -434,7 +434,7 @@ export default function Home() {
             <Item as="p" className="cq-eyebrow cq-accent">What is CornerQR</Item>
             <Item as="h2" className="cq-h cq-h2">A QR menu that takes <DrawUnderline>orders</DrawUnderline>, not just shows a menu</Item>
           </div>
-          <div className="cq-copy">
+          <div className="cq-prose">
             <Item as="p">Most QR menus are a PDF. CornerQR is a full ordering system for cafés. Your guests browse a live menu, add items to a cart, and pay online or at the counter. You see each order the moment it is placed, with an order number, and move it from new to preparing to ready.</Item>
             <Item as="p">It works for table service and for counter pickup. One café or many, each with its own menu, its own owner login and its own QR codes.</Item>
           </div>
@@ -505,7 +505,7 @@ export default function Home() {
           </Reveal>
           <Reveal group className="cq-feats">
             {FEATURES.map(([t, d]) => (
-              <Item key={t} className="cq-feat cq-lift" whileHover={{ y: -6 }}><h3>{t}</h3><p>{d}</p></Item>
+              <Item key={t} className="cq-feat"><h3>{t}</h3><p>{d}</p></Item>
             ))}
           </Reveal>
         </div>
@@ -519,7 +519,7 @@ export default function Home() {
             <Item as="p" className="cq-eyebrow cq-accent">Who we are</Item>
             <Item as="h2" className="cq-h cq-h2">We build ordering tools for independent cafés</Item>
           </div>
-          <div className="cq-copy">
+          <div className="cq-prose">
             <Item as="p">CornerQR is a small team that believes a neighbourhood café should have the same easy ordering as a big chain, without the big-chain price or the hassle.</Item>
             <Item as="p">{TEAM_STORY || "We set up your menu, give you your QR codes and stay on call when you open."}</Item>
           </div>

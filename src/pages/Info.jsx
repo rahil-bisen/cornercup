@@ -128,7 +128,7 @@ function Shell({ title, description, path, lede, children }) {
         <Link to="/" className="cq-pagelogo cq-h">{COMPANY.name}</Link>
         <Link to="/" className="cq-pageback">← Back to home</Link>
       </header>
-      <main className="cq-wrap cq-article">
+      <main className="cq-wrap cq-article cq-copy">
         <h1 className="cq-h cq-articleh">{title}</h1>
         {lede && <p className="cq-articlelede">{lede}</p>}
         {children}

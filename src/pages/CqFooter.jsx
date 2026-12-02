@@ -8,8 +8,8 @@ export default function CqFooter() {
         <div className="cq-footin">
           <div>
             <span className="cq-h cq-footlogo">{COMPANY.name}</span>
-            <p className="cq-footaddr">{COMPANY.address}</p>
-            <p className="cq-footaddr">
+            <p className="cq-footaddr cq-copy">{COMPANY.address}</p>
+            <p className="cq-footaddr cq-copy">
               <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> · <a href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a>
             </p>
           </div>
