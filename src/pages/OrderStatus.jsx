@@ -198,9 +198,16 @@ export default function OrderStatus() {
           </span>
           <h1>Order not found</h1>
           <p className="muted">
-            {error || "This link is missing its tracking code. Scan the QR code again, or ask our staff."}
+            {error ||
+              "This link is missing its tracking code. If you just paid, your payment is safe: the café sees it as soon as it clears. Go back to your order page to follow it, or ask our staff. Please don't pay again."}
           </p>
-          <Link className="btn primary" to={cafePath(tableId ? `/t/${tableId}` : "")}>
+          {/* Cashfree's return_url never carries the tracking code; the page before it in this tab does. */}
+          {!error && typeof window !== "undefined" && window.history.length > 1 && (
+            <button type="button" className="btn primary" onClick={() => window.history.back()}>
+              Back to my order
+            </button>
+          )}
+          <Link className={error ? "btn primary" : "btn"} to={cafePath(tableId ? `/t/${tableId}` : "")}>
             Back to the menu
           </Link>
         </div>

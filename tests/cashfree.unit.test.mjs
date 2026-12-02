@@ -12,7 +12,7 @@ import {
   toPaise,
   verifyCashfreeSignature,
 } from "../worker/cashfree.js";
-import { classifyPayment, cleanMobile, maskMobile, PHONE_KEY, pollPayment, readSavedPhone, savePhone, UPI_POLL_LIMIT_MS, UPI_POLL_MS } from "../src/lib/upiPoll.js";
+import { classifyPayment, cleanMobile, maskMobile, PHONE_KEY, pollPayment, readSavedPhone, savePhone, UPI_CONFIRM_LIMIT_MS, UPI_POLL_LIMIT_MS, UPI_POLL_MS, upiFastSchedule } from "../src/lib/upiPoll.js";
 
 test("rupees: paise to a two-decimal string with integer arithmetic", () => {
   assert.equal(rupees(1999), "19.99");
@@ -48,6 +48,8 @@ test("the create-order body restricts payment to UPI, server-side, for the exact
   assert.equal(body.order_meta.notify_url, "https://cornerqr.in/api/cafes/corner/cashfree/webhook");
   assert.equal(body.order_meta.return_url, "https://cornerqr.in/c/corner/order/AB12CD");
   assert.equal(body.order_meta.return_url.includes("#"), false, "no tracking token goes to Cashfree");
+  const atTable = cashfreeOrderBody({ order: { id: "AB12CD", table_id: 7, total_cents: 1999 }, slug: "corner", phone: "9876543210", origin: "https://cornerqr.in" });
+  assert.equal(atTable.order_meta.return_url, "https://cornerqr.in/c/corner/t/7/order/AB12CD", "a table order returns to its table's order page");
   assert.match(body.customer_details.customer_id, /^[A-Za-z0-9]{3,50}$/);
   assert.equal(body.customer_details.customer_phone, "9876543210");
 });
@@ -182,6 +184,19 @@ test("polling stops at the 3-minute limit", async () => {
   assert.equal(w.seen.filter((s) => s === "timeout").length, 1);
   assert.ok(w.clock.now() >= UPI_POLL_LIMIT_MS && w.clock.now() < UPI_POLL_LIMIT_MS + UPI_POLL_MS);
   assert.equal(w.calls(), UPI_POLL_LIMIT_MS / UPI_POLL_MS + 1, "one check every 3 s, then no more");
+});
+
+test("back from the UPI app: every second for 10 s, then every 3 s, up to a minute", async () => {
+  const times = [];
+  let w;
+  w = watch(() => (times.push(w ? w.clock.now() : 0), { paymentStatus: "unpaid", state: "PENDING" }), {
+    intervalMs: upiFastSchedule,
+    limitMs: UPI_CONFIRM_LIMIT_MS,
+  });
+  await w.clock.run();
+  assert.deepEqual(times.slice(0, 12), [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 13000]);
+  assert.equal(w.seen.at(-1), "timeout");
+  assert.ok(w.clock.now() >= UPI_CONFIRM_LIMIT_MS && w.clock.now() < UPI_CONFIRM_LIMIT_MS + UPI_POLL_MS);
 });
 
 test("stop() ends the wait with no further checks", async () => {
