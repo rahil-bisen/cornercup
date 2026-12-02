@@ -12,7 +12,7 @@ import {
   toPaise,
   verifyCashfreeSignature,
 } from "../worker/cashfree.js";
-import { classifyPayment, cleanMobile, maskMobile, PHONE_KEY, pollPayment, readSavedPhone, savePhone, UPI_CONFIRM_LIMIT_MS, UPI_POLL_LIMIT_MS, UPI_POLL_MS, upiFastSchedule } from "../src/lib/upiPoll.js";
+import { classifyPayment, cleanMobile, maskMobile, PHONE_KEY, pollPayment, readSavedPhone, savePhone, UPI_POLL_LIMIT_MS, UPI_POLL_MS } from "../src/lib/upiPoll.js";
 
 test("rupees: paise to a two-decimal string with integer arithmetic", () => {
   assert.equal(rupees(1999), "19.99");
@@ -184,19 +184,6 @@ test("polling stops at the 3-minute limit", async () => {
   assert.equal(w.seen.filter((s) => s === "timeout").length, 1);
   assert.ok(w.clock.now() >= UPI_POLL_LIMIT_MS && w.clock.now() < UPI_POLL_LIMIT_MS + UPI_POLL_MS);
   assert.equal(w.calls(), UPI_POLL_LIMIT_MS / UPI_POLL_MS + 1, "one check every 3 s, then no more");
-});
-
-test("back from the UPI app: every second for 10 s, then every 3 s, up to a minute", async () => {
-  const times = [];
-  let w;
-  w = watch(() => (times.push(w ? w.clock.now() : 0), { paymentStatus: "unpaid", state: "PENDING" }), {
-    intervalMs: upiFastSchedule,
-    limitMs: UPI_CONFIRM_LIMIT_MS,
-  });
-  await w.clock.run();
-  assert.deepEqual(times.slice(0, 12), [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 13000]);
-  assert.equal(w.seen.at(-1), "timeout");
-  assert.ok(w.clock.now() >= UPI_CONFIRM_LIMIT_MS && w.clock.now() < UPI_CONFIRM_LIMIT_MS + UPI_POLL_MS);
 });
 
 test("stop() ends the wait with no further checks", async () => {

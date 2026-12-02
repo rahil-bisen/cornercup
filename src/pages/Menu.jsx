@@ -8,8 +8,7 @@ import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { filterMenu, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
-import { checkoutPaymentMethod, gatewayEnabled, gatewayProvider, paymentTestMode } from "../lib/payments.js";
-import { prewarmCashfree } from "../lib/loadCashfree.js";
+import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
 import { m } from "motion/react";
 import { SNAPPY, useEnter, useMotionReady } from "../lib/motionRoot.jsx";
 import {
@@ -339,13 +338,6 @@ export default function Menu() {
   // The server reports when it cannot take an order (no tracking key configured). Only an explicit
   // `false` closes checkout, so a config from an older Worker without the field keeps ordering open.
   const orderingClosed = Boolean(config && config.ordering && config.ordering.available === false);
-
-  // Something is in the cart (or the sheet is open): get Cashfree's SDK and connections ready now, so
-  // Pay doesn't wait for them. Never before that, so the menu itself loads nothing extra.
-  const warmPay = (itemCount > 0 || sheetOpen) && gatewayProvider(config) === "cashfree";
-  useEffect(() => {
-    if (warmPay) prewarmCashfree(paymentTestMode(config) ? "sandbox" : "production");
-  }, [warmPay, config]);
 
   const buildCheckoutPayload = () => ({
     ...(activeTable ? { tableId: Number(activeTable) } : {}),
