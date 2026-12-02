@@ -1,9 +1,10 @@
 import React, { Suspense, lazy } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import "./styles.css";
 
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
+import { MotionRoot } from "./lib/motionRoot.jsx";
 import Landing from "./pages/Landing.jsx";
 import Menu from "./pages/Menu.jsx";
 import OrderStatus from "./pages/OrderStatus.jsx";
@@ -46,6 +47,20 @@ function StartupNotice() {
   );
 }
 
+// Moving to another page fades the new one in over 150ms. It animates #root itself with the Web
+// Animations API, so no wrapper element changes the markup the prerendered homepage hydrates, and the
+// first page of a visit shows at once.
+function RouteFade() {
+  const { pathname } = useLocation();
+  const shown = React.useRef(pathname);
+  React.useLayoutEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    rootElement.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+  }, [pathname]);
+  return null;
+}
+
 // One deployment serves every café: everything a guest or an owner can touch lives under /c/:slug,
 // and the only deployment-wide screen is the operator console that creates them.
 // `PrerenderedHome` is the homepage module, already loaded, when the bare domain was served as static HTML
@@ -54,7 +69,9 @@ function App({ home: PrerenderedHome = null }) {
   return (
   <React.StrictMode>
     <BrowserRouter>
+      <MotionRoot>
       <StartupNotice />
+      <RouteFade />
       <Routes>
         <Route
           path="/"
@@ -123,6 +140,7 @@ function App({ home: PrerenderedHome = null }) {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </MotionRoot>
     </BrowserRouter>
   </React.StrictMode>
   );

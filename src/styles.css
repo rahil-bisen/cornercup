@@ -1634,6 +1634,94 @@ button {
   }
 }
 
+/* ------------------------------------------------------ button press feel */
+/* <MotionButton> / <MotionLink> (src/components/MotionButton.jsx). Motion drives the lift, press and
+   arrow; these rules hold the pieces it animates. Only transform and opacity ever move. */
+.mb {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mb-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 0.15s ease;
+}
+
+.mb-label.mb-hide {
+  opacity: 0;
+}
+
+.mb-arrow {
+  display: inline-block;
+}
+
+.mb-state {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mb-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: mb-spin 0.7s linear infinite;
+}
+
+@keyframes mb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mb-ripple {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+
+.mb-shine {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.32) 50%, transparent 70%);
+  transform: translateX(-120%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mb-primary:hover .mb-shine {
+    transform: translateX(120%);
+    transition: transform 0.75s ease;
+  }
+}
+
+/* Every other .btn in the ordering and owner screens: the same squeeze on press, released on a spring
+   (Motion's spring(0.25, 0.3) as a CSS linear() curve), with no JavaScript. */
+.btn:not(.mb) {
+  transition: transform 550ms linear(0, 0.1654, 0.4677, 0.7368, 0.9162, 1.0096, 1.043, 1.0437, 1.0315, 1.0177, 1.0074, 1.0012, 0.9985, 1, 0.9982, 0.9989, 0.9995, 1),
+    background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:not(.mb):active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 0.1s, 0.15s, 0.15s, 0.15s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
