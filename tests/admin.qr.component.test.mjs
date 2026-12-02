@@ -176,9 +176,9 @@ async function mount(slug, mode) {
   return page;
 }
 
-const TABLES_TABS = ["Orders", "Menu", "Tables & QR", "Café setup", "Security"];
+const TABLES_TABS = ["Orders", "Sales", "Menu", "Tables & QR", "Café setup", "Security"];
 // A counter café's Counter QR code tab sits where Tables & QR was.
-const COUNTER_TABS = ["Orders", "Menu", "Counter QR code", "Café setup", "Security"];
+const COUNTER_TABS = ["Orders", "Sales", "Menu", "Counter QR code", "Café setup", "Security"];
 
 function assertCounterCard(page, slug) {
   const card = page.counterCard();

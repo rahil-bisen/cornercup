@@ -3469,3 +3469,97 @@ textarea,
   user-select: text;
   -webkit-touch-callout: default;
 }
+
+/* ---------------------------------------------------------------- owner sales report */
+.sales-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0 18px;
+}
+.sales-nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sales-pick input {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  font: inherit;
+  max-width: 11rem;
+}
+.sales-total {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 14px;
+}
+.sales-total strong {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 7vw, 2.8rem);
+  line-height: 1.1;
+}
+.stat.warn strong {
+  color: var(--accent-dark);
+}
+.sales-empty {
+  margin: 24px 0;
+}
+.sales-h2 {
+  margin: 28px 0 10px;
+  font-size: 1.05rem;
+}
+.sales-chart {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 22px;
+  height: 180px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.sales-chart li {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.sales-bar {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.sales-bar-label {
+  position: absolute;
+  bottom: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.68rem;
+  color: var(--muted, #7a6656);
+  white-space: nowrap;
+}
+/* Only every few labels fit: hours every 3, days every 5. */
+.sales-chart-day li:not(:nth-child(3n + 1)) .sales-bar-label,
+.sales-chart-month li:not(:nth-child(5n + 1)) .sales-bar-label {
+  visibility: hidden;
+}
+.sales-top {
+  margin: 0;
+  padding-left: 22px;
+}
+.sales-top li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}

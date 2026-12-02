@@ -77,6 +77,7 @@ import {
 } from "./totp.js";
 import { drainProviderRevocations, queueProviderRevocationsStatement } from "./revocations.js";
 import { claimDigest, randomToken } from "./pkce.js";
+import { salesCsv, salesCsvStatements, salesRange, salesReport, salesStatements } from "./sales.js";
 import { archiveStatements, deleteStatements, isRemovalGuardFailure, restoreStatements } from "./cafe-removal.js";
 import {
   cafeSettings,
@@ -488,6 +489,8 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
     if (path[1] === "settings" && method === "PATCH") return adminSaveSettings(request, env, cafe);
 
     if (path[1] === "orders" && method === "GET") return adminOrders(env, cafe);
+    if (path[1] === "sales" && method === "GET") return adminSales(env, cafe, url);
+    if (path[1] === "sales.csv" && method === "GET") return adminSalesCsv(env, cafe, url);
     if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2]);
     if (path[1] === "orders" && path[2] && path[3] === "recheck" && method === "POST") return adminRecheckPayment(request, env, cafe, path[2]);
 
@@ -3594,6 +3597,34 @@ async function adminOrders(env, cafe) {
       updatedAt: order.updated_at,
       items: grouped.get(order.id) || [],
     })),
+  });
+}
+
+// Sales report for one day, month or year (worker/sales.js). Read-only, owner session required like
+// every route here. ?period=day|month|year&date=YYYY-MM-DD|YYYY-MM|YYYY; the date defaults to today.
+function salesRequest(cafe, url) {
+  const tzOffsetMin = cafeSettings(cafe).tzOffsetMin;
+  const range = salesRange(url.searchParams.get("period") || "day", url.searchParams.get("date"), tzOffsetMin);
+  return { range, tzOffsetMin };
+}
+
+async function adminSales(env, cafe, url) {
+  const { range, tzOffsetMin } = salesRequest(cafe, url);
+  if (range.error) return json({ error: range.error }, 400);
+  const results = await env.DB.batch(salesStatements(env, cafe.id, range, tzOffsetMin));
+  return json(salesReport(range, results));
+}
+
+async function adminSalesCsv(env, cafe, url) {
+  const { range, tzOffsetMin } = salesRequest(cafe, url);
+  if (range.error) return json({ error: range.error }, 400);
+  const chunks = await env.DB.batch(salesCsvStatements(env, cafe.id, range, tzOffsetMin));
+  return new Response(salesCsv(chunks), {
+    headers: {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="sales-${cafe.slug}-${range.date}.csv"`,
+      "cache-control": "no-store",
+    },
   });
 }
 
