@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
 import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../lib/config.js";
@@ -9,8 +9,9 @@ import { filterMenu, searchUseful, vegFilterUseful } from "../lib/menuFilter.js"
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
 import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
-import { m } from "motion/react";
-import { SNAPPY, useEnter, useMotionReady } from "../lib/motionRoot.jsx";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { SNAPPY, SPRING, useEnter, useMotionReady } from "../lib/motionRoot.jsx";
+import Roll from "../components/motion/Roll.jsx";
 import {
   abandonPendingCheckout,
   checkoutAction,
@@ -127,8 +128,19 @@ export default function Menu() {
   const showVegFilter = Boolean(data && vegFilterUseful(data.categories));
   // Search appears once the menu is long enough to need it (more than 15 items).
   const [query, setQuery] = useState("");
+  // The list filters 120 ms after the last keystroke, so typing never re-lays out the menu per letter.
+  // Clearing applies at once.
+  const [searchTerm, setSearchTerm] = useState("");
+  useEffect(() => {
+    if (!query) {
+      setSearchTerm("");
+      return undefined;
+    }
+    const timer = setTimeout(() => setSearchTerm(query), 120);
+    return () => clearTimeout(timer);
+  }, [query]);
   const showSearch = Boolean(data && searchUseful(data.categories));
-  const activeQuery = showSearch ? query : "";
+  const activeQuery = showSearch ? searchTerm : "";
   const visibleCategories = useMemo(
     () => (data ? filterMenu(data.categories, { vegOnly: showVegFilter && vegOnly, query: activeQuery }) : []),
     [data, vegOnly, showVegFilter, activeQuery]
@@ -217,44 +229,51 @@ export default function Menu() {
     };
   }, [menuScopeKey, menuAttempt, configSettled]);
 
-  // Scroll-spy for the category rail. A section is "current" when its top has passed just under the
-  // sticky rail, which is what the guest's eye uses too. A plain scroll listener is deliberate: it works
-  // on the first paint and everywhere IntersectionObserver is missing, and it is throttled to one
-  // measurement per animation frame.
+  // Scroll-spy for the category rail, with IntersectionObserver (no scroll listener). The current section
+  // is the first one crossing a band just under the sticky rail; at the very end of the page the last
+  // section wins, since a short last section may never reach the band. While a tapped chip's smooth
+  // scroll is under way the spy holds still, so the pill goes straight to the tapped category.
+  const spyPausedUntil = useRef(0);
+  const menuEnd = useRef(null);
   useEffect(() => {
     if (!data) return undefined;
-    let timer = 0;
-    const measure = () => {
-      const rail = document.querySelector(".category-nav");
-      const offset = (rail ? rail.getBoundingClientRect().height : 55) + 28;
-      let current = visibleCategories.length ? visibleCategories[0].name : "";
-      visibleCategories.forEach((category) => {
-        const section = document.getElementById(sectionId(category.name));
-        if (section && section.getBoundingClientRect().top <= offset) current = category.name;
-      });
-      // The last section can be too short to ever reach the line above the rail, so at the end of the
-      // page it wins regardless — otherwise the rail would claim a section the guest has scrolled past.
-      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      if (atEnd && visibleCategories.length) current = visibleCategories[visibleCategories.length - 1].name;
-      setActiveCategory((previous) => (previous === current ? previous : current));
+    const names = visibleCategories.map((category) => category.name);
+    setActiveCategory((previous) => (names.includes(previous) ? previous : names[0] || ""));
+    if (typeof IntersectionObserver !== "function") return undefined;
+    const inBand = new Set();
+    let atEnd = false;
+    const pick = () => {
+      if (Date.now() < spyPausedUntil.current) return;
+      let current = atEnd ? names[names.length - 1] : names.find((name) => inBand.has(name));
+      // Back at the top, above the first section: that one is current.
+      const first = !current && names.length ? document.getElementById(sectionId(names[0])) : null;
+      if (first && first.getBoundingClientRect().top > top) current = names[0];
+      if (current) setActiveCategory((previous) => (previous === current ? previous : current));
     };
-    // A timer rather than requestAnimationFrame: frames stop being produced while a tab is hidden or
-    // occluded, which used to leave the flag set and every later scroll unmeasured. A timer still runs,
-    // and 80ms of coalescing is coarser than a frame and far cheaper than measuring every event.
-    const request = () => {
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = 0;
-        measure();
-      }, 80);
-    };
-    measure();
-    window.addEventListener("scroll", request, { passive: true });
-    window.addEventListener("resize", request);
+    const rail = document.querySelector(".category-nav-wrap");
+    const top = Math.round((rail ? rail.getBoundingClientRect().height : 60) + 12);
+    const spy = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) inBand.add(entry.target.dataset.category);
+          else inBand.delete(entry.target.dataset.category);
+        });
+        pick();
+      },
+      { rootMargin: `-${top}px 0px -55% 0px` }
+    );
+    const end = new IntersectionObserver(([entry]) => {
+      atEnd = entry.isIntersecting;
+      pick();
+    });
+    names.forEach((name) => {
+      const section = document.getElementById(sectionId(name));
+      if (section) spy.observe(section);
+    });
+    if (menuEnd.current) end.observe(menuEnd.current);
     return () => {
-      window.removeEventListener("scroll", request);
-      window.removeEventListener("resize", request);
-      if (timer) clearTimeout(timer);
+      spy.disconnect();
+      end.disconnect();
     };
   }, [data, visibleCategories]);
 
@@ -318,7 +337,67 @@ export default function Menu() {
     setQty(itemId, (cart[itemId] || 0) + 1);
     setLastAdd((cur) => ({ id: itemId, n: cur.n + 1 }));
   };
-  const cartBump = useEnter({ scale: 1.4 }, { scale: 1 });
+  const reduceMotion = useReducedMotion();
+  const tap = reduceMotion ? INSTANT : SNAPPY;
+  const barIn = useEnter({ y: "110%" }, { y: 0 });
+
+  // The cards are memoised, so a tap re-renders only the card that changed; they reach the page's
+  // handlers through this one stable object.
+  const handlers = useRef(null);
+  handlers.current = {
+    add: (itemId, button) => {
+      addOne(itemId);
+      flyToCart(button);
+    },
+    setQty: (itemId, qty) => setQty(itemId, qty),
+    broken: (src) => markImageBroken(src),
+  };
+  const actions = useMemo(
+    () => ({
+      add: (itemId, button) => handlers.current.add(itemId, button),
+      setQty: (itemId, qty) => handlers.current.setQty(itemId, qty),
+      broken: (src) => handlers.current.broken(src),
+    }),
+    []
+  );
+
+  // First paint of the menu: the first 8 cards on screen fade up in turn; cards further down fade up
+  // once, the first time they scroll into view (one shared observer). Content is tappable throughout.
+  // Never replayed: filtering or searching turns it off for good.
+  const entry = useRef({ started: false, observer: null });
+  useLayoutEffect(() => {
+    if (!data || entry.current.started) return;
+    entry.current.started = true;
+    if (reduceMotion || typeof IntersectionObserver !== "function") return;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((item) => {
+        if (!item.isIntersecting) return;
+        item.target.classList.remove("entry-wait");
+        item.target.classList.add("entry-in");
+        observer.unobserve(item.target);
+      });
+    });
+    entry.current.observer = observer;
+    let shown = 0;
+    document.querySelectorAll(".menu-sections .menu-item").forEach((card) => {
+      const top = card.getBoundingClientRect().top;
+      if (top >= window.innerHeight) {
+        card.classList.add("entry-wait");
+        observer.observe(card);
+      } else if (shown < 8) {
+        card.style.setProperty("--i", String(shown));
+        card.classList.add("entry-in");
+        shown += 1;
+      }
+    });
+  }, [data, reduceMotion]);
+  useEffect(() => {
+    if (!filtering || !entry.current.observer) return;
+    entry.current.observer.disconnect();
+    entry.current.observer = null;
+    document.querySelectorAll(".menu-item.entry-wait").forEach((card) => card.classList.remove("entry-wait"));
+  }, [filtering]);
+  useEffect(() => () => entry.current.observer && entry.current.observer.disconnect(), []);
 
   const setQty = (itemId, qty) => {
     setCart((current) => {
@@ -561,7 +640,7 @@ export default function Menu() {
       {data && !menuEmpty && (
         <>
           <div className="category-nav-wrap">
-            <nav className="category-nav" aria-label="Menu categories" ref={categoryRail}>
+            <m.nav className="category-nav" aria-label="Menu categories" ref={categoryRail} layoutScroll>
               {visibleCategories.map((category) => {
                 const current = activeCategory === category.name;
                 return (
@@ -572,16 +651,20 @@ export default function Menu() {
                     aria-current={current ? "true" : undefined}
                     onClick={() => {
                       setActiveCategory(category.name);
+                      spyPausedUntil.current = Date.now() + 900;
+                      // The section's scroll-margin-top keeps its heading clear of the sticky rail.
                       document
                         .getElementById(sectionId(category.name))
-                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        ?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
                     }}
                   >
+                    {/* One dark pill, handed from chip to chip (layoutId), so it slides to the new one. */}
+                    {current && <m.span layoutId="cat-pill" className="cat-pill" aria-hidden="true" transition={tap} />}
                     {category.name}
                   </button>
                 );
               })}
-            </nav>
+            </m.nav>
             <span className="category-nav-fade" aria-hidden="true" />
           </div>
 
@@ -613,6 +696,9 @@ export default function Menu() {
               {showVegFilter && (
                 <label className={`veg-toggle${vegOnly ? " on" : ""}`}>
                   <input type="checkbox" checked={vegOnly} onChange={(event) => setVegOnly(event.target.checked)} />
+                  <span className="veg-switch" aria-hidden="true">
+                    <span className="veg-knob" />
+                  </span>
                   <DietMark diet="veg" />
                   <span>Veg only</span>
                 </label>
@@ -626,7 +712,7 @@ export default function Menu() {
           </p>
 
           {visibleCategories.length === 0 && (
-            <div className="state-card">
+            <div className="state-card fade-in">
               <h2>Nothing matches</h2>
               <p className="muted">
                 {activeQuery.trim() ? `No items match “${activeQuery.trim()}”.` : "No items on this menu match your filters."}
@@ -638,114 +724,76 @@ export default function Menu() {
           )}
 
           <div className="menu-sections">
-            {visibleCategories.map((category) => (
-              <section key={category.name} id={sectionId(category.name)} className="menu-section">
-                <h2>{category.name}</h2>
-                <ul className="menu-list">
-                  {category.items.map((item) => (
-                    <li key={item.id} className={`menu-item${item.available ? "" : " sold-out"}`}>
-                      {(() => {
-                        const src = resolveMenuImage(item, category.name);
-                        // A photograph is content, so it keeps real alt text; the placeholder is decoration.
-                        if (!src) {
-                          return (
-                            <span className="menu-thumb menu-thumb-placeholder" aria-hidden="true">
-                              {placeholderInitial(item)}
-                            </span>
-                          );
-                        }
+            {(() => {
+              // Layout and exit animations for the first 30 cards only; beyond that cards just switch.
+              let index = 0;
+              return visibleCategories.map((category) => (
+                <m.section
+                  key={category.name}
+                  id={sectionId(category.name)}
+                  data-category={category.name}
+                  className="menu-section"
+                  layout={reduceMotion ? false : "position"}
+                  transition={tap}
+                >
+                  <h2>{category.name}</h2>
+                  <ul className="menu-list">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {category.items.map((item) => {
+                        const live = index < 30;
+                        index += 1;
                         return (
-                          <span className="menu-thumb">
-                            <img
-                              src={src}
-                              alt={item.name}
-                              width="72"
-                              height="72"
-                              loading="lazy"
-                              decoding="async"
-                              onError={() => markImageBroken(src)}
-                            />
-                          </span>
+                          <MenuItemCard
+                            key={item.id}
+                            item={item}
+                            src={resolveMenuImage(item, category.name)}
+                            qty={cart[item.id] || 0}
+                            plusOne={lastAdd.id === item.id ? lastAdd.n : 0}
+                            live={live}
+                            reduce={Boolean(reduceMotion)}
+                            actions={actions}
+                          />
                         );
-                      })()}
-                      <div className="menu-text">
-                        <div className="menu-title">
-                          <h3 className="menu-name">
-                            <DietMark diet={item.diet} />
-                            {item.name}
-                          </h3>
-                          {!item.available && <span className="pill sold">Sold out</span>}
-                        </div>
-                        {item.description && <p className="menu-desc">{item.description}</p>}
-                        <div className="menu-foot">
-                          <span className="menu-price">{money(item.priceCents)}</span>
-                          {item.available &&
-                            (cart[item.id] ? (
-                              <div className="stepper">
-                                <m.button
-                                  type="button"
-                                  whileTap={PRESS}
-                                  transition={SNAPPY}
-                                  onClick={() => setQty(item.id, (cart[item.id] || 0) - 1)}
-                                  aria-label={`Remove one ${item.name}`}
-                                >
-                                  −
-                                </m.button>
-                                <span>{cart[item.id]}</span>
-                                <m.button
-                                  type="button"
-                                  whileTap={PRESS}
-                                  transition={SNAPPY}
-                                  onClick={(e) => {
-                                    addOne(item.id);
-                                    flyToCart(e.currentTarget);
-                                  }}
-                                  aria-label={`Add one ${item.name}`}
-                                >
-                                  +
-                                </m.button>
-                              </div>
-                            ) : (
-                              <m.button
-                                type="button"
-                                className="add-btn"
-                                whileTap={PRESS}
-                                transition={SNAPPY}
-                                onClick={(e) => {
-                                  addOne(item.id);
-                                  flyToCart(e.currentTarget);
-                                }}
-                                aria-label={`Add ${item.name} to your order`}
-                              >
-                                +
-                              </m.button>
-                            ))}
-                          {lastAdd.id === item.id && <PlusOne key={lastAdd.n} />}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+                      })}
+                    </AnimatePresence>
+                  </ul>
+                </m.section>
+              ));
+            })()}
+            <div ref={menuEnd} className="menu-end" aria-hidden="true" />
           </div>
         </>
       )}
 
-      {itemCount > 0 && (
-        <div className="cart-bar-wrap">
-          <button type="button" className="cart-bar" onClick={() => setSheetOpen(true)}>
-            <m.span key={itemCount} className="cart-count" {...cartBump} transition={SNAPPY}>
-              {itemCount}
-            </m.span>
-            <span className="cart-label">{itemCount === 1 ? "item" : "items"} in your order</span>
-            <span className="cart-total">{money(total)}</span>
-            <span className="cart-arrow" aria-hidden="true">
-              →
-            </span>
-          </button>
-        </div>
-      )}
+      {/* Springs up with the first item and slides away when the cart empties. The count and total
+          roll to their new value; the live region announces the final value once. */}
+      <AnimatePresence initial={false}>
+        {itemCount > 0 && (
+          <m.div
+            key="cart-bar"
+            className="cart-bar-wrap"
+            {...barIn}
+            exit={reduceMotion ? undefined : { y: "110%" }}
+            transition={reduceMotion ? INSTANT : SPRING}
+          >
+            <button type="button" className="cart-bar" onClick={() => setSheetOpen(true)}>
+              <span className="cart-count">
+                <Roll value={itemCount} />
+              </span>
+              <span className="cart-label">{itemCount === 1 ? "item" : "items"} in your order</span>
+              <span className="cart-total">
+                <Roll value={total} text={money(total)} />
+              </span>
+              <span className="cart-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+          </m.div>
+        )}
+      </AnimatePresence>
+      <p className="sr-only" aria-live="polite">
+        {itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "item" : "items"} in your order, ${money(total)}` : ""}
+      </p>
 
       {resolvedOrder && (
         <div className="state-card" role="status">
@@ -794,8 +842,88 @@ export default function Menu() {
 
 const CartSheet = lazy(() => import("../components/CartSheet.jsx"));
 
-// Squeezed on press and released on a bouncy spring, so a tap pops.
-const PRESS = { scale: 0.85 };
+const INSTANT = { duration: 0 };
+const CARD_EXIT = { opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeOut" } };
+
+// One menu card. Memoised: adding an item re-renders only that card. With `live`, it fades out and
+// collapses when a filter hides it, and the cards around it slide into place (Motion layout).
+// The add button and the − n + stepper are one control that grows and shrinks (Motion layout).
+const MenuItemCard = memo(function MenuItemCard({ item, src, qty, plusOne, live, reduce, actions }) {
+  const ready = useMotionReady();
+  const move = reduce ? INSTANT : SNAPPY;
+  const animated = live && ready && !reduce;
+  return (
+    <m.li
+      className={`menu-item${item.available ? "" : " sold-out"}`}
+      layout={animated ? "position" : false}
+      initial={animated ? { opacity: 0, scale: 0.96 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={animated ? CARD_EXIT : undefined}
+      transition={move}
+    >
+      {src ? (
+        <span className="menu-thumb">
+          {/* A photograph is content, so it keeps real alt text; the placeholder is decoration. */}
+          <img src={src} alt={item.name} width="72" height="72" loading="lazy" decoding="async" onError={() => actions.broken(src)} />
+        </span>
+      ) : (
+        <span className="menu-thumb menu-thumb-placeholder" aria-hidden="true">
+          {placeholderInitial(item)}
+        </span>
+      )}
+      <div className="menu-text">
+        <div className="menu-title">
+          <h3 className="menu-name">
+            <DietMark diet={item.diet} />
+            {item.name}
+          </h3>
+          {!item.available && <span className="pill sold">Sold out</span>}
+        </div>
+        {item.description && <p className="menu-desc">{item.description}</p>}
+        <div className="menu-foot">
+          <span className="menu-price">{money(item.priceCents)}</span>
+          {item.available && (
+            <m.div
+              className={qty ? "qty-ctl open" : "qty-ctl"}
+              layout={ready && !reduce}
+              transition={move}
+              style={{ borderRadius: 999 }}
+            >
+              {qty > 0 && (
+                <>
+                  <m.button
+                    type="button"
+                    className="qty-minus"
+                    layout={ready && !reduce ? "position" : false}
+                    transition={move}
+                    onClick={() => actions.setQty(item.id, qty - 1)}
+                    aria-label={`Remove one ${item.name}`}
+                  >
+                    −
+                  </m.button>
+                  <m.span className="qty-val" layout={ready && !reduce ? "position" : false} transition={move}>
+                    <Roll value={qty} />
+                  </m.span>
+                </>
+              )}
+              <m.button
+                type="button"
+                className="qty-add"
+                layout={ready && !reduce ? "position" : false}
+                transition={move}
+                onClick={(event) => actions.add(item.id, event.currentTarget)}
+                aria-label={qty ? `Add one ${item.name}` : `Add ${item.name} to your order`}
+              >
+                +
+              </m.button>
+            </m.div>
+          )}
+          {plusOne > 0 && <PlusOne key={plusOne} />}
+        </div>
+      </div>
+    </m.li>
+  );
+});
 
 // A small "+1" that floats up from an add button and fades. Decoration only: nothing until Motion has
 // loaded, and hidden from screen readers (the quantity itself is announced).
@@ -848,20 +976,25 @@ function slug(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 }
 
+// Six cards shaped like the real ones (photo, name, description, price, round add button), so the
+// swap to the real menu moves nothing.
 function SkeletonMenu() {
   return (
     <div className="menu-sections" aria-hidden="true">
       {[0, 1].map((section) => (
         <div key={section} className="menu-section">
-          <div className="skeleton-line w-30" />
+          <div className="skeleton-line skel w-30" />
           <ul className="menu-list">
             {[0, 1, 2].map((row) => (
               <li key={row} className="menu-item">
-                <span className="menu-thumb skeleton" />
+                <span className="menu-thumb skel" />
                 <div className="menu-text">
-                  <div className="skeleton-line w-60" />
-                  <div className="skeleton-line w-90" />
-                  <div className="skeleton-line w-30" />
+                  <div className="skeleton-line skel w-60" />
+                  <div className="skeleton-line skel w-90" />
+                  <div className="menu-foot">
+                    <span className="skeleton-line skel skel-price" />
+                    <span className="skel skel-btn" />
+                  </div>
                 </div>
               </li>
             ))}

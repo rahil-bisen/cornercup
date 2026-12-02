@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, m, useIsPresent } from "motion/react";
+import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
 import { money } from "../lib/money.js";
 import TestModeNotice from "./TestModeNotice.jsx";
 import { MotionButton } from "./MotionButton.jsx";
@@ -9,7 +9,8 @@ import { SNAPPY, SPRING, useEnter } from "../lib/motionRoot.jsx";
 // exactly that lifetime: moving focus in on open and returning it to whatever opened the sheet (the cart
 // bar) on close, including the close that comes from Escape or a backdrop tap.
 // It slides up on a spring over a fading backdrop and slides back down when closed: AnimatePresence keeps
-// it mounted for that exit (and removes it at once if Motion has not loaded yet).
+// it mounted for that exit (and removes it at once if Motion has not loaded yet). It can also be dragged
+// down by its handle to close (past a quarter of its height, or a quick flick).
 export default function CartSheet(props) {
   return <AnimatePresence>{props.open && <OpenCartSheet key="sheet" {...props} />}</AnimatePresence>;
 }
@@ -58,6 +59,16 @@ function OpenCartSheet({
   const slideUp = useEnter({ y: "100%" }, { y: 0 });
   const lineIn = useEnter({ opacity: 0, y: 8 }, { opacity: 1, y: 0 });
   const bump = useEnter({ scale: 1.35 }, { scale: 1 });
+  const drag = useDragControls();
+  const reduceMotion = useReducedMotion();
+  const startDrag = (event) => {
+    if (!placingRef.current) drag.start(event);
+  };
+  const dragEnd = (_event, info) => {
+    const height = sheetRef.current ? sheetRef.current.offsetHeight : 600;
+    if (placingRef.current) return;
+    if (info.offset.y > height * 0.25 || info.velocity.y > 600) onCloseRef.current();
+  };
 
   // Runs while the sheet is present; its cleanup (un-inert, focus back to the opener) runs as soon as
   // the close starts, not after the slide-down, so the menu is usable straight away.
@@ -138,14 +149,23 @@ function OpenCartSheet({
         {...slideUp}
         exit={{ y: "100%" }}
         transition={SPRING}
+        drag={reduceMotion ? false : "y"}
+        dragControls={drag}
+        dragListener={false}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 1 }}
+        onDragEnd={dragEnd}
         role="dialog"
         aria-modal="true"
         aria-labelledby="cart-sheet-title"
         ref={sheetRef}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="sheet-grip" />
-        <header className="sheet-head">
+        {/* The grab handle: drag it (or the header) down to close. */}
+        <div className="sheet-handle" onPointerDown={startDrag} aria-hidden="true">
+          <div className="sheet-grip" />
+        </div>
+        <header className="sheet-head" onPointerDown={startDrag}>
           <div>
             <p className="eyebrow">Your order</p>
             <h2 id="cart-sheet-title">{tableLabel}</h2>
