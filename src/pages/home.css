@@ -140,7 +140,7 @@ html{scroll-behavior:smooth}
   .cq-ok{animation:none;opacity:1}.cq-rv{opacity:1!important;animation:none!important}
   html{scroll-behavior:auto}
 }
-@media (max-width:640px){.cq-wrap{padding:0 20px}.cq-herogrid{margin-top:48px}.cq-contact{padding:48px 24px}}
+@media (max-width:640px){.cq-wrap{padding-left:20px;padding-right:20px}.cq-herogrid{margin-top:48px}.cq-contact{padding:48px 24px}}
 
 /* footer and company pages */
 .cq-foot{background:var(--cq-ink);color:#c9b8a4;padding:44px 0 32px;font-size:14px}
