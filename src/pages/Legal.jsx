@@ -172,7 +172,7 @@ function pagesFor(details, online) {
             We do not ask for your name, email, phone number or address to place an order, and we never
             receive your UPI PIN.
             {online
-              ? " Your UPI PIN stays with your UPI app and your bank. To pay online, you give a mobile number, which we pass to Cashfree Payments for that payment (under its own privacy policy) and do not keep."
+              ? " Your UPI PIN stays with your UPI app and your bank. To pay online, you give a mobile number, which we pass to Cashfree Payments for that payment (under its own privacy policy) and do not keep on our servers. To speed up later payments, it is stored only on your device, and you can change it at any time on the payment screen."
               : ""}
           </p>
           <h2>Payments</h2>

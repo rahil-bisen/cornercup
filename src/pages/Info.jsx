@@ -72,7 +72,7 @@ const PAGES = {
     sections: [
       ["Information we collect", [
         "Café owners: your name, email address, phone number, café name and address, the menu you create, and the details of your account and sign-in.",
-        "Guests: the items in an order, any note you add, the table or order number, the time of the order, and the status of your payment. We do not ask guests to create an account. We do not collect or store UPI or bank details. To pay online, a guest gives a mobile number, which goes to Cashfree Payments for that payment and is not kept by us.",
+        "Guests: the items in an order, any note you add, the table or order number, the time of the order, and the status of your payment. We do not ask guests to create an account. We do not collect or store UPI or bank details. To pay online, a guest gives a mobile number, which goes to Cashfree Payments for that payment and is not kept on our servers. To speed up later payments, the number is stored only on the guest's own device (in the browser), and can be changed at any time from the payment screen or removed by clearing the browser's site data.",
         "Technical data: basic logs (such as address and browser type) and small files (cookies or similar storage) that keep a session signed in or remember a table during a visit.",
       ]],
       ["How we use it", [

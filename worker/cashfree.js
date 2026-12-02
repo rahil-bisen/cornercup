@@ -94,7 +94,8 @@ export async function cashfreeApi(env, path, { method = "GET", body, fetchImpl =
         status: response.status,
         code: data && data.code,
         type: data && data.type,
-        message: data && data.message ? String(data.message).slice(0, 300) : null,
+        // Digit runs are masked: a rejection message can echo the guest's mobile number back.
+        message: data && data.message ? String(data.message).replace(/\d{6,}/g, "[digits]").slice(0, 300) : null,
       });
     }
     return { ok: response.ok, status: response.status, data };

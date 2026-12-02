@@ -9,6 +9,31 @@ export function cleanMobile(value) {
   return /^[6-9]\d{9}$/.test(digits) ? digits : null;
 }
 
+// The guest's mobile number, remembered on this device only so later UPI payments skip the step.
+// Nothing else about a payment is stored. Storage can be blocked (private mode), so every access is guarded.
+export const PHONE_KEY = "cq_phone";
+
+export function readSavedPhone(storage = globalThis.localStorage) {
+  try {
+    return cleanMobile(storage.getItem(PHONE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function savePhone(digits, storage = globalThis.localStorage) {
+  try {
+    storage.setItem(PHONE_KEY, digits);
+  } catch {
+    // blocked storage: the guest is simply asked again next time
+  }
+}
+
+// "9876543210" → "+91 98xxxxxx10"
+export function maskMobile(digits) {
+  return `+91 ${digits.slice(0, 2)}xxxxxx${digits.slice(-2)}`;
+}
+
 const FAILED = ["FAILED", "USER_DROPPED", "CANCELLED", "VOID"];
 
 // One verify answer → "paid" | "failed" | "pending". `ignoreId` is an attempt that had already ended

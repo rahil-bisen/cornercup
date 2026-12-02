@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cashfreeApi,
   cashfreeOrderBody,
   indianMobile,
   paidMethod,
@@ -11,7 +12,7 @@ import {
   toPaise,
   verifyCashfreeSignature,
 } from "../worker/cashfree.js";
-import { classifyPayment, cleanMobile, pollPayment, UPI_POLL_LIMIT_MS, UPI_POLL_MS } from "../src/lib/upiPoll.js";
+import { classifyPayment, cleanMobile, maskMobile, PHONE_KEY, pollPayment, readSavedPhone, savePhone, UPI_POLL_LIMIT_MS, UPI_POLL_MS } from "../src/lib/upiPoll.js";
 
 test("rupees: paise to a two-decimal string with integer arithmetic", () => {
   assert.equal(rupees(1999), "19.99");
@@ -191,4 +192,36 @@ test("stop() ends the wait with no further checks", async () => {
   stop();
   await clock.run();
   assert.equal(calls, 1);
+});
+
+test("saved mobile: remembered once, masked, and a missing, tampered or blocked value asks again", () => {
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  assert.equal(readSavedPhone(storage), null, "first payment asks");
+  savePhone("9876543210", storage);
+  assert.deepEqual([...store.keys()], [PHONE_KEY], "one key, nothing else stored");
+  assert.equal(readSavedPhone(storage), "9876543210", "second payment skips the input");
+  assert.equal(maskMobile("9876543210"), "+91 98xxxxxx10");
+  for (const bad of ["12345", "5876543210", "<script>", ""]) {
+    store.set(PHONE_KEY, bad);
+    assert.equal(readSavedPhone(storage), null, bad);
+  }
+  const blocked = { getItem: () => { throw new Error("SecurityError"); }, setItem: () => { throw new Error("QuotaExceeded"); } };
+  assert.equal(readSavedPhone(blocked), null);
+  assert.doesNotThrow(() => savePhone("9876543210", blocked));
+});
+
+test("a Cashfree rejection is logged without the guest's mobile number", async () => {
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(JSON.stringify(args));
+  try {
+    const fetchImpl = async () => new Response(JSON.stringify({ code: "customer_details.customer_phone_invalid", type: "invalid_request_error", message: "customer_phone : 9876543210 is invalid" }), { status: 400 });
+    await cashfreeApi({ CASHFREE_ENV: "sandbox", CASHFREE_APP_ID: "id", CASHFREE_SECRET_KEY: "sk" }, "/orders", { method: "POST", body: {}, fetchImpl });
+  } finally {
+    console.error = original;
+  }
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].includes("9876543210"), false);
+  assert.equal(logged[0].includes('"sk"'), false, "no secret either");
 });
