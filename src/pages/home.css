@@ -1,5 +1,5 @@
 /* CornerQR marketing homepage. Everything is scoped under .cqhome so it cannot touch the ordering pages. */
-.cqhome{color-scheme:light;--cq-accent:#c2410c;--cq-amber:#e7a24a;--cq-ink:#241711;--cq-cream:#fbf3e8;--cq-line:#e6d4bb;--cq-soft:#5a4435;
+.cqhome{color-scheme:light;--cq-accent:#c2410c;--cq-amber:#e7a24a;--cq-ink:#241711;--cq-cream:#fbf3e8;--cq-line:#e6d4bb;--cq-soft:#5a4435;--cq-gap:clamp(56px,8vw,96px);
   background:var(--cq-cream);color:var(--cq-ink);font-family:var(--font-body,system-ui,sans-serif);overflow-x:hidden;line-height:1.5}
 .cqhome *{box-sizing:border-box}
 .cqhome a{color:inherit;text-decoration:none}
@@ -7,8 +7,7 @@
 .cqhome :focus-visible{outline:3px solid var(--cq-amber);outline-offset:3px}
 .cqhome .cq-h{font-family:var(--font-display,Georgia,serif);font-weight:700;letter-spacing:-.02em;margin:0}
 .cq-wrap{max-width:1200px;margin:0 auto;padding:0 32px}
-.cq-narrow{max-width:1000px}
-.cq-sec{padding-top:88px;padding-bottom:16px}
+.cq-sec{padding-top:var(--cq-gap);padding-bottom:0}
 .cq-eyebrow{margin:0 0 14px;font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--cq-amber)}
 .cq-accent{color:var(--cq-accent)}.cq-amber{color:var(--cq-amber)}
 .cq-b{font-weight:600}.cq-small{font-size:14px;color:#6b5546}.cq-mute{color:#6b5546}
@@ -62,7 +61,7 @@
 .cq-h2s{font-size:clamp(28px,4vw,40px)}
 .cq-h3{font-size:26px;margin-top:8px!important}
 .cq-split{display:flex;flex-wrap:wrap;gap:48px 64px;align-items:flex-start}
-.cq-split>div{flex:1 1 400px;min-width:0}
+.cq-split>div{flex:1 1 400px;min-width:0}.cq-split>div:first-child{flex:5 1 400px}.cq-split>div:last-child{flex:6 1 400px}
 .cq-copy{font-size:18px;line-height:1.65;color:var(--cq-soft)}.cq-copy p{margin:0 0 18px}
 .cq-sub{margin:14px 0 0;font-size:17px;color:var(--cq-soft);max-width:620px;line-height:1.6}
 .cq-cards{display:flex;flex-wrap:wrap;gap:24px;margin-top:36px}
@@ -97,7 +96,7 @@
 .cq-empty{margin-top:20px;border:1.5px dashed #6b5546;border-radius:20px;padding:36px 22px;text-align:center;color:#c9b8a4;line-height:1.6}
 
 /* features, table, plans, faq, contact */
-.cq-band{background:#f3e4cf;margin-top:72px}.cq-bandin{padding-top:88px;padding-bottom:88px}
+.cq-band{background:#f3e4cf;margin-top:var(--cq-gap)}.cq-bandin{padding-top:var(--cq-gap);padding-bottom:var(--cq-gap)}
 .cq-feats{display:flex;flex-wrap:wrap;gap:20px;margin-top:40px}
 .cq-feat{flex:1 1 340px;min-width:0;background:var(--cq-cream);border-radius:18px;padding:26px}
 .cq-feat h3{margin:0;font-size:18px;font-weight:600}.cq-feat p{margin:8px 0 0;line-height:1.6;color:var(--cq-soft)}
@@ -111,7 +110,7 @@
 .cq-price{font-size:44px;margin-top:12px!important}
 .cq-mute2{margin:6px 0 0;color:#c9b8a4}.cq-mute3{margin:6px 0 0;color:#6b5546}
 .cq-plan ul{margin:24px 0 28px;padding:0 0 0 20px;line-height:2;color:var(--cq-soft)}.cq-dark ul{color:#e9dccb}
-.cq-faq{max-width:900px;padding-top:72px}
+.cq-faq{padding-top:var(--cq-gap)}
 .cq-qa{border-bottom:1px solid var(--cq-line)}
 .cq-qa button{width:100%;min-height:64px;display:flex;justify-content:space-between;align-items:center;gap:16px;background:transparent;color:var(--cq-ink);text-align:left;font-size:18px;font-weight:600;padding:0}
 .cq-plus{font-size:26px;color:var(--cq-accent);transition:transform .25s}
@@ -169,7 +168,7 @@ html{scroll-behavior:smooth}
 
 /* contact banner */
 .cq-lastsec{padding-bottom:0}
-.cq-contact{position:relative;overflow:hidden;background:linear-gradient(135deg,#c2410c 0%,#9a3412 100%);color:#fff;border-radius:32px;padding:72px 32px;text-align:center;margin-bottom:88px;display:flex;flex-direction:column;align-items:center}
+.cq-contact{position:relative;overflow:hidden;background:linear-gradient(135deg,#c2410c 0%,#9a3412 100%);color:#fff;border-radius:32px;padding:72px 32px;text-align:center;margin-bottom:var(--cq-gap);display:flex;flex-direction:column;align-items:center}
 .cq-contact::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.12) 1.4px,transparent 1.4px);background-size:30px 30px;pointer-events:none}
 .cq-contact>*{position:relative}
 .cq-contacteyebrow{margin:0;font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#ffd9b0}
@@ -207,3 +206,5 @@ html{scroll-behavior:smooth}
   .cq-tr>div{flex-basis:100%;padding:10px 18px}
   .cqhome{overflow-x:hidden}
 }
+
+@media (max-width:640px){.cq-split{gap:24px}.cq-cards,.cq-feats,.cq-plans{margin-top:28px}}
