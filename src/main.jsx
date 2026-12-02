@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./styles.css";
 
@@ -48,7 +48,10 @@ function StartupNotice() {
 
 // One deployment serves every café: everything a guest or an owner can touch lives under /c/:slug,
 // and the only deployment-wide screen is the operator console that creates them.
-createRoot(document.getElementById("root")).render(
+// `PrerenderedHome` is the homepage module, already loaded, when the bare domain was served as static HTML
+// (scripts/prerender.mjs): the "/" route then renders it directly so React can take over that markup.
+function App({ home: PrerenderedHome = null }) {
+  return (
   <React.StrictMode>
     <BrowserRouter>
       <StartupNotice />
@@ -56,9 +59,13 @@ createRoot(document.getElementById("root")).render(
         <Route
           path="/"
           element={
-            <StaffScreen>
-              <Home />
-            </StaffScreen>
+            PrerenderedHome ? (
+              <PrerenderedHome />
+            ) : (
+              <StaffScreen>
+                <Home />
+              </StaffScreen>
+            )
           }
         />
         {["about", "terms", "privacy", "refund-policy"].map((page) => (
@@ -118,4 +125,14 @@ createRoot(document.getElementById("root")).render(
       </Routes>
     </BrowserRouter>
   </React.StrictMode>
-);
+  );
+}
+
+// The bare domain arrives with the homepage already rendered in #root: load that page, then hydrate the
+// existing markup instead of replacing it. Every other page starts from the empty shell as before.
+const rootElement = document.getElementById("root");
+if (window.location.pathname === "/" && rootElement.firstElementChild) {
+  import("./pages/Home.jsx").then(({ default: HomePage }) => hydrateRoot(rootElement, <App home={HomePage} />));
+} else {
+  createRoot(rootElement).render(<App />);
+}

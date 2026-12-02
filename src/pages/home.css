@@ -114,6 +114,7 @@
 .cq-qa{border-bottom:1px solid var(--cq-line)}
 .cq-qa button{width:100%;min-height:64px;display:flex;justify-content:space-between;align-items:center;gap:16px;background:transparent;color:var(--cq-ink);text-align:left;font-size:18px;font-weight:600;padding:0}
 .cq-plus{font-size:26px;color:var(--cq-accent);transition:transform .25s}
+.cq-plus-open{transform:rotate(45deg)}
 .cq-qa p{margin:0 0 20px;line-height:1.65;color:var(--cq-soft)}
 .cq-pop{animation:cq-pop .35s ease both}
 
@@ -123,6 +124,7 @@
 
 /* motion: transform and opacity only */
 @keyframes cq-fade{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes cq-rise{from{transform:translateY(24px)}to{transform:none}}
 @keyframes cq-floaty{0%,100%{transform:rotate(2.5deg) translateY(0)}50%{transform:rotate(1deg) translateY(-12px)}}
 @keyframes cq-scan{from{transform:translateY(-100%)}to{transform:translateY(0)}}
 @keyframes cq-brk{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.07)}}
@@ -130,6 +132,8 @@
 @keyframes cq-pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
 @keyframes cq-grow{from{opacity:0;translate:0 28px}to{opacity:1;translate:0 0}}
 .cq-fu{animation:cq-fade .8s cubic-bezier(.2,.7,.2,1) both}
+/* The hero headline is the largest thing on the page: it slides in but is visible from the first paint. */
+.cq-title.cq-fu{animation-name:cq-rise}
 .cq-d1{animation-delay:.1s}.cq-d2{animation-delay:.25s}.cq-d3{animation-delay:.4s}.cq-d4{animation-delay:.55s}.cq-d5{animation-delay:.7s}
 .cq-lift{transition:transform .25s ease,box-shadow .25s ease}
 .cq-lift:hover{transform:translateY(-6px);box-shadow:0 18px 40px rgba(60,30,10,.14)}

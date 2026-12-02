@@ -23,7 +23,11 @@ const APP_PATHS = [
 ];
 
 // Files the build ships: Vite's hashed bundles, the fonts, and the files in public/.
-const STATIC_PATHS = [/^\/assets\/[A-Za-z0-9._-]+$/, /^\/fonts\/[A-Za-z0-9._-]+$/, /^\/(favicon\.svg|robots\.txt|not-found\.css)$/];
+const STATIC_PATHS = [
+  /^\/assets\/[A-Za-z0-9._-]+$/,
+  /^\/fonts\/[A-Za-z0-9._-]+$/,
+  /^\/(favicon\.svg|favicon\.ico|apple-touch-icon\.png|og\.png|robots\.txt|sitemap\.xml|not-found\.css)$/,
+];
 
 export function isAppPath(pathname) {
   return APP_PATHS.some((pattern) => pattern.test(pathname));

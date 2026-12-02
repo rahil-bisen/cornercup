@@ -3,6 +3,12 @@ import { Link } from "react-router-dom";
 import "./home.css";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
+import { setPageMeta } from "../lib/seo.js";
+
+// Same as index.html, so coming back here from another page restores the homepage's own.
+const HOME_TITLE = "CornerQR – QR code ordering for cafés in India";
+const HOME_DESCRIPTION =
+  "CornerQR lets guests scan a QR code, order from their phone and pay by UPI or card. Orders land on your kitchen screen. Free pilot for your first café.";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
 const DEMO_MENU_PATH = "/c/counter-cafe/menu"; // the live demo café guests can try
@@ -40,6 +46,12 @@ function useCursorTrail() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
     if (window.matchMedia("(pointer: coarse)").matches) return undefined;
     const bits = Array.from(box.children);
+    // Sized here, not with a style attribute: the homepage is prerendered, and the CSP blocks style
+    // attributes in served HTML (setting them from script is allowed).
+    bits.forEach((el, i) => {
+      el.style.width = el.style.height = `${TRAIL_SIZES[i]}px`;
+      el.style.background = TRAIL_COLOURS[i % TRAIL_COLOURS.length];
+    });
     const pts = bits.map(() => ({ x: 0, y: 0 }));
     const mouse = { x: 0, y: 0 };
     let raf = 0;
@@ -106,7 +118,7 @@ export default function Home() {
   useCursorTrail();
 
   useEffect(() => {
-    document.title = "CornerQR — QR ordering for cafés";
+    setPageMeta({ title: HOME_TITLE, description: HOME_DESCRIPTION, path: "/" });
     const id = setInterval(() => setWordIndex((n) => n + 1), 3000);
     return () => clearInterval(id);
   }, []);
@@ -131,8 +143,8 @@ export default function Home() {
   return (
     <div className="cqhome">
       <div id="cq-trail" aria-hidden="true">
-        {TRAIL_SIZES.map((w, i) => (
-          <span key={i} style={{ width: w, height: w, background: TRAIL_COLOURS[i % 4] }} />
+        {TRAIL_SIZES.map((_, i) => (
+          <span key={i} />
         ))}
       </div>
 
@@ -359,7 +371,7 @@ export default function Home() {
           <div key={q} className="cq-qa">
             <button type="button" aria-expanded={faq === i} onClick={() => setFaq(faq === i ? -1 : i)}>
               <span>{q}</span>
-              <span aria-hidden="true" className="cq-plus" style={{ transform: `rotate(${faq === i ? 45 : 0}deg)` }}>+</span>
+              <span aria-hidden="true" className={faq === i ? "cq-plus cq-plus-open" : "cq-plus"}>+</span>
             </button>
             {faq === i && <p className="cq-pop">{a}</p>}
           </div>
