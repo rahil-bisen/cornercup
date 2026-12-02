@@ -11,6 +11,8 @@ import {
 } from "motion/react";
 import "./home.css";
 import CqFooter from "./CqFooter.jsx";
+import Intro from "./Intro.jsx";
+import PaperUnfold from "./PaperUnfold.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
@@ -61,12 +63,6 @@ const FEATURES = [
   ["Menu you control", "Add items, prices, photos and veg or non-veg marks. Switch an item off the moment it sells out."],
   ["Order tracking for guests", "Guests follow their order on their own phone and see when it is ready, so the counter stays calm."],
   ["Your café, your link", "Each café gets its own page, owner login and QR pack. Print them and you are live."],
-];
-const COMPARE = [
-  ["Changing a price", "Reprint the menu", "Edit it, live in seconds"],
-  ["Taking an order", "A waiter writes it down", "Straight onto your screen"],
-  ["Paying", "Wait for the bill", "UPI on their phone"],
-  ["Sold out items", "Found out at the table", "Switched off in one tap"],
 ];
 const FAQS = [
   ["Do my guests need to install an app?", "No. They scan the QR code and the menu opens in their phone browser."],
@@ -358,12 +354,6 @@ function HowItWorks() {
   );
 }
 
-const TICK = {
-  // Faded as well as undrawn: a zero-length path with round caps would still show as a dot.
-  hidden: { pathLength: 0, opacity: 0, transition: { duration: 0 } },
-  shown: { pathLength: 1, opacity: 1, transition: { duration: 0.45, delay: 0.15, ease: "easeOut" } },
-};
-
 function FaqItem({ q, a, open, onToggle }) {
   const grow = useEnter({ height: 0, opacity: 0 }, { height: "auto", opacity: 1 });
   return (
@@ -427,6 +417,7 @@ export default function Home() {
 
   return (
     <div className="cqhome">
+      <Intro />
       <ScrollProgress />
       <div id="cq-trail" aria-hidden="true">
         {TRAIL_SIZES.map((_, i) => (
@@ -520,24 +511,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="cq-wrap cq-sec">
-        <Reveal as="h2" className="cq-h cq-h2">Paper menu vs <DrawUnderline>CornerQR</DrawUnderline></Reveal>
-        <Reveal group className="cq-table" role="table" aria-label="Paper menu compared with CornerQR">
-          <div className="cq-tr cq-th" role="row"><div role="columnheader" /><div role="columnheader">Paper menu</div><div role="columnheader" className="cq-amber">CornerQR</div></div>
-          {COMPARE.map(([a, b, c]) => (
-            <Item key={a} className="cq-tr" role="row">
-              <div role="cell" className="cq-b">{a}</div>
-              <div role="cell" className="cq-mute">{b}</div>
-              <div role="cell" className="cq-yes">
-                <svg className="cq-tick" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
-                  <m.path d="M5 12.5l4.5 4.5L19 7.5" stroke="#c2410c" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" variants={TICK} />
-                </svg>
-                {c}
-              </div>
-            </Item>
-          ))}
-        </Reveal>
-      </section>
+      <PaperUnfold />
 
       <section id="who" className="cq-wrap cq-sec">
         <Reveal group className="cq-split">

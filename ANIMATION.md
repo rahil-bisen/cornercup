@@ -45,7 +45,8 @@ Anything CSS can do alone is plain CSS.
 | Sticky "How it works" story with a progress line | `HowItWorks` (`.cq-story*`) |
 | Price counts up | `CountUp` in homeMotion.jsx |
 | FAQ answer opens and closes (AnimatePresence height) | `FaqItem` |
-| Paper vs CornerQR ticks draw in (pathLength) | `TICK` variants in Home.jsx |
+| Intro, once per browser session on `/`: QR squares fly in, a scan beam sweeps, "Order received" pops, the QR shrinks into the nav logo (about 2.3 s; any tap or key skips; off for reduced motion) | `src/pages/intro.js`, `Intro.jsx`, `intro.css` |
+| Paper vs CornerQR: a crumpled paper ball opens to fill the screen on scroll, then the comparison is inked on it (reduced motion: the flat sheet, no pinning) | `src/pages/paperUnfold.js`, `PaperUnfold.jsx`, `paper-unfold.css` |
 | Contact banner rises in | `Reveal` around the banner |
 | Navbar: compact with blur and shadow after 80 px; hides on scroll down, shows on scroll up | `NavBar` (`.cq-navbar`, `.cq-navbg`) |
 | Orange scroll-progress bar | `ScrollProgress` (`.cq-progress`) |
