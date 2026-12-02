@@ -1,5 +1,5 @@
 /* CornerQR marketing homepage. Everything is scoped under .cqhome so it cannot touch the ordering pages. */
-.cqhome{--cq-accent:#c2410c;--cq-amber:#e7a24a;--cq-ink:#241711;--cq-cream:#fbf3e8;--cq-line:#e6d4bb;--cq-soft:#5a4435;
+.cqhome{color-scheme:light;--cq-accent:#c2410c;--cq-amber:#e7a24a;--cq-ink:#241711;--cq-cream:#fbf3e8;--cq-line:#e6d4bb;--cq-soft:#5a4435;
   background:var(--cq-cream);color:var(--cq-ink);font-family:var(--font-body,system-ui,sans-serif);overflow-x:hidden;line-height:1.5}
 .cqhome *{box-sizing:border-box}
 .cqhome a{color:inherit;text-decoration:none}
@@ -117,9 +117,6 @@
 .cq-plus{font-size:26px;color:var(--cq-accent);transition:transform .25s}
 .cq-qa p{margin:0 0 20px;line-height:1.65;color:var(--cq-soft)}
 .cq-pop{animation:cq-pop .35s ease both}
-.cq-contact{background:var(--cq-accent);color:#fff;border-radius:32px;padding:64px 40px;text-align:center;margin-bottom:88px}
-.cq-bigh{font-size:clamp(36px,6vw,76px);line-height:1;letter-spacing:-.035em}
-.cq-contact p{margin:16px auto 0;max-width:520px;font-size:18px;line-height:1.55}
 
 /* cursor trail */
 #cq-trail{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:60;transition:opacity .5s;opacity:0}
@@ -132,12 +129,12 @@
 @keyframes cq-brk{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.07)}}
 @keyframes cq-ok{0%,52%{opacity:0;transform:translateY(8px) scale(.95)}60%,92%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
 @keyframes cq-pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
-@keyframes cq-grow{from{opacity:0;translate:0 60px;scale:.96}to{opacity:1;translate:0 0;scale:1}}
+@keyframes cq-grow{from{opacity:0;translate:0 28px}to{opacity:1;translate:0 0}}
 .cq-fu{animation:cq-fade .8s cubic-bezier(.2,.7,.2,1) both}
 .cq-d1{animation-delay:.1s}.cq-d2{animation-delay:.25s}.cq-d3{animation-delay:.4s}.cq-d4{animation-delay:.55s}.cq-d5{animation-delay:.7s}
 .cq-lift{transition:transform .25s ease,box-shadow .25s ease}
 .cq-lift:hover{transform:translateY(-6px);box-shadow:0 18px 40px rgba(60,30,10,.14)}
-@supports (animation-timeline:view()){.cq-rv{opacity:0;animation:cq-grow linear both;animation-timeline:view();animation-range:entry 0% cover 28%}}
+@supports (animation-timeline:view()){.cq-rv{opacity:0;animation:cq-grow linear both;animation-timeline:view();animation-range:entry 0% entry 70%}}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){
   .cq-fu,.cq-qrcard,.cq-scanline,.cq-brk,.cq-pop,.cq-order{animation:none}
@@ -154,8 +151,6 @@ html{scroll-behavior:smooth}
 .cq-footaddr{margin:8px 0 0;line-height:1.6;max-width:420px}
 .cq-footlinks{display:flex;flex-direction:column;gap:10px}
 .cq-copy2{margin:28px 0 0;padding-top:20px;border-top:1px solid #3a2a21;color:#a8978a}
-.cq-contactline{margin:18px auto 0;font-size:16px}
-.cq-contactline a{text-decoration:underline}
 .cq-pagebg{min-height:100vh;display:flex;flex-direction:column}
 .cq-pagehead{display:flex;justify-content:space-between;align-items:center;padding-top:24px;padding-bottom:12px;width:100%}
 .cq-pagelogo{font-size:24px;color:var(--cq-ink)}
@@ -171,3 +166,26 @@ html{scroll-behavior:smooth}
 .cq-contactcard h2{font-size:20px}
 .cq-contactcard p{margin:10px 0 0;font-size:18px;line-height:1.6}
 .cq-contactcard a{color:var(--cq-accent);font-weight:600}
+
+/* contact banner */
+.cq-lastsec{padding-bottom:0}
+.cq-contact{position:relative;overflow:hidden;background:linear-gradient(135deg,#c2410c 0%,#9a3412 100%);color:#fff;border-radius:32px;padding:72px 32px;text-align:center;margin-bottom:88px;display:flex;flex-direction:column;align-items:center}
+.cq-contact::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.12) 1.4px,transparent 1.4px);background-size:30px 30px;pointer-events:none}
+.cq-contact>*{position:relative}
+.cq-contacteyebrow{margin:0;font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#ffd9b0}
+.cq-bigh{margin:14px 0 0;font-size:clamp(34px,5.5vw,68px);line-height:1.1;letter-spacing:-.03em;max-width:14ch}
+.cq-contactlede{margin:22px 0 0;max-width:34em;font-size:19px;line-height:1.6;color:#fff}
+.cq-chips{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:28px}
+.cq-chip{padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);font-weight:600;font-size:16px;color:#fff}
+.cq-chip:hover{background:rgba(255,255,255,.26)}
+.cq-contact .cq-cta{margin-top:32px}
+@media (max-width:640px){.cq-contact{padding:52px 22px}}
+
+/* Button text colours: `.cqhome a{color:inherit}` was winning over the button classes, which left
+   light buttons with white text and dark buttons with dark text. Higher specificity fixes both. */
+.cqhome .cq-btn-accent{color:#fff}
+.cqhome .cq-btn-light{color:var(--cq-ink)}
+.cqhome .cq-btn-dark{color:var(--cq-cream)}
+.cqhome .cq-btn-ghost{color:var(--cq-cream)}
+.cqhome .cq-btn-outline{color:#fff}
+.cqhome .cq-chip{color:#fff}

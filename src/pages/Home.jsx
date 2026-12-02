@@ -79,9 +79,14 @@ function useCursorTrail() {
       }, 700);
       if (!raf) raf = requestAnimationFrame(tick);
     };
+    const onLeave = (e) => {
+      if (!e.relatedTarget) box.style.opacity = "0";
+    };
     window.addEventListener("mousemove", onMove, { passive: true });
+    document.addEventListener("mouseout", onLeave);
     return () => {
       window.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseout", onLeave);
       clearTimeout(fade);
       cancelAnimationFrame(raf);
     };
@@ -361,16 +366,18 @@ export default function Home() {
         ))}
       </section>
 
-      <section id="contact" className="cq-wrap cq-sec">
+      <section id="contact" className="cq-wrap cq-sec cq-lastsec">
         <div className="cq-contact">
-          <h2 className="cq-h cq-bigh cq-rv">Want this at your café?</h2>
-          <p>Message us and we will have your demo menu ready to scan within a day.</p>
-          <p className="cq-contactline">
-            <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> · <a href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a>
-          </p>
+          <p className="cq-contacteyebrow">Get started</p>
+          <h2 className="cq-h cq-bigh">Want this at your café?</h2>
+          <p className="cq-contactlede">Message us and we will have your demo menu ready to scan within a day.</p>
+          <div className="cq-chips">
+            <a className="cq-chip" href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>
+            <a className="cq-chip" href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a>
+          </div>
           <div className="cq-cta cq-center">
-            <a href={DEMO_MENU_PATH} className="cq-btn cq-btn-light">Try the demo menu</a>
-            {contactLink && <a href={contactLink} className="cq-btn cq-btn-outline" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>}
+            <a href={DEMO_MENU_PATH} className="cq-btn cq-btn-dark">Try the demo menu</a>
+            {contactLink && <a href={contactLink} className="cq-btn cq-btn-light" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>}
           </div>
         </div>
       </section>
