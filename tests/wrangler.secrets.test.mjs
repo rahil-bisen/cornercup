@@ -21,7 +21,9 @@ const config = JSON.parse(
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 
 // The secrets the live Worker has. Adding one here is a promise that it is set on Cloudflare.
-const DEPLOY_REQUIRED = ["ADMIN_SECRET", "OPERATOR_PASSWORD"];
+// The Cashfree pair is required on purpose: online payments run on Cashfree, so a deploy without them
+// is refused. Set both with `npx wrangler secret put` before the next deploy.
+const DEPLOY_REQUIRED = ["ADMIN_SECRET", "OPERATOR_PASSWORD", "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"];
 const BINDINGS = new Set(["DB", "IMAGES", "ASSETS"]);
 
 function keysTheWorkerReads() {

@@ -7,7 +7,7 @@ import { gatewayEnabled } from "../lib/payments.js";
 
 // Contact details come from the staff panel (Café setup). A detail the owner hasn't given is left out
 // of the page, never shown as "[Address]" or "[Phone]" to a guest. The owner is told instead: Café
-// setup lists what is missing, because Razorpay's website review looks for real details on exactly
+// setup lists what is missing, because the payment gateway's website review looks for real details on exactly
 // these pages.
 function businessDetails(config) {
   const cafe = (config && config.cafe) || {};
@@ -130,9 +130,9 @@ function pagesFor(details, online) {
           <h2>Payment</h2>
           {online ? (
             <p>
-              Payments are processed by our payment gateway. We never see or store your card, UPI PIN or
-              bank credentials. An order is only treated as paid once the gateway confirms the payment to
-              us. You can also choose to pay at the counter; that order is treated as paid once our staff
+              Online payments are by UPI only and are processed by Cashfree Payments. We never see or store
+              your UPI PIN or bank credentials. An order is only treated as paid once Cashfree Payments
+              confirms the payment to us. You can also choose to pay at the counter; that order is treated as paid once our staff
               confirm they have received the payment.
             </p>
           ) : (
@@ -170,9 +170,9 @@ function pagesFor(details, online) {
           <h2>What we do not collect</h2>
           <p>
             We do not ask for your name, email, phone number or address to place an order, and we never
-            receive your card number or UPI PIN.
+            receive your UPI PIN.
             {online
-              ? " Those stay with the payment gateway and your bank. When you pay online, the gateway may ask for your phone number or email to process the payment, under its own privacy policy."
+              ? " Your UPI PIN stays with your UPI app and your bank. To pay online, you give a mobile number, which we pass to Cashfree Payments for that payment (under its own privacy policy) and do not keep."
               : ""}
           </p>
           <h2>Payments</h2>
@@ -219,7 +219,7 @@ function pagesFor(details, online) {
           <h2>How refunds are paid</h2>
           {online ? (
             <p>
-              Online payments are refunded to the original payment method through our payment gateway. We
+              Online UPI payments are refunded to the original UPI account through Cashfree Payments. We
               initiate them within 2 working days; your bank typically credits the amount in 5–7 working
               days. Payments made at the counter are refunded at the counter.
             </p>

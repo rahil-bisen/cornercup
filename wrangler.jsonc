@@ -47,8 +47,16 @@
   // secrets a Cloudflare deployment cannot run without. Optional secrets (two-factor, WorkOS,
   // Razorpay, Telegram, ...) still reach the deployed Worker whenever they are set with
   // `wrangler secret put`; they are just not demanded.
+  // CASHFREE_APP_ID and CASHFREE_SECRET_KEY are required too: online payments run on Cashfree, so a
+  // deploy without them is refused instead of shipping a checkout that can only fail.
   "secrets": {
-    "required": ["ADMIN_SECRET", "OPERATOR_PASSWORD"]
+    "required": ["ADMIN_SECRET", "OPERATOR_PASSWORD", "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"]
+  },
+  // PAYMENT_PROVIDER: "cashfree" (default) or "razorpay" to roll back. CASHFREE_ENV: "sandbox" or
+  // "production"; it picks the API host and must match the keys. Keep "sandbox" until going live.
+  "vars": {
+    "PAYMENT_PROVIDER": "cashfree",
+    "CASHFREE_ENV": "sandbox"
   },
   "env": {
     // `npm run dev` and `npm start` run `wrangler dev --env selfhost`. Declaring secrets makes
@@ -81,6 +89,10 @@
           "RAZORPAY_KEY_SECRET",
           "RAZORPAY_WEBHOOK_SECRET",
           "RAZORPAY_TEST_KEYS_ONLY",
+          "PAYMENT_PROVIDER",
+          "CASHFREE_APP_ID",
+          "CASHFREE_SECRET_KEY",
+          "CASHFREE_ENV",
           "WORKOS_API_BASE",
           "WORKOS_API_KEY",
           "WORKOS_AUDIENCE",

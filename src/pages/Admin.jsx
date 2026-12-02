@@ -301,7 +301,8 @@ function AdminLogin({ onSignIn, ownerAuth }) {
 // back to counter payments instead of showing a guest a pay button that would fail.
 function paymentMode(payments) {
   if (!payments) return "loading…";
-  return gatewayEnabled({ payments }) ? "Razorpay checkout on" : "Guests pay at the counter";
+  if (!gatewayEnabled({ payments })) return "Guests pay at the counter";
+  return payments.provider === "cashfree" ? "UPI payments on (Cashfree)" : "Razorpay checkout on";
 }
 
 function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments, serviceMode, onSettingsSaved }) {
@@ -634,14 +635,14 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     }
   };
 
-  // Asks Razorpay whether this ticket's payment was captured; marks it paid only if Razorpay says so.
+  // Asks the gateway whether this ticket's payment went through; marks it paid only if the gateway says so.
   const recheckPayment = async (id) => {
     setBusy(id);
     try {
       const result = await call(`/api/admin/orders/${id}/recheck`, { method: "POST", body: "{}" });
       if (result && result.paymentStatus !== "confirmed") {
         const states = result.states && result.states.length ? result.states.join(", ") : "no payment yet";
-        setError(`Razorpay hasn't confirmed a payment for this order (${states}).`);
+        setError(`The payment gateway hasn't confirmed a payment for this order (${states}).`);
       }
       await load();
     } catch (err) {
@@ -718,7 +719,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
           <div className="stat">
             <span>Online</span>
             <strong>{money(stats.onlineCents)}</strong>
-            <em>Razorpay</em>
+            <em>UPI</em>
           </div>
           <div className="stat">
             <span>At the counter</span>
@@ -938,16 +939,21 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   );
 }
 
-// The guest opened Razorpay checkout for this ticket (it has a Razorpay order) and it isn't confirmed
+// The guest started an online payment for this ticket (it has a gateway order) and it isn't confirmed
 // yet: money may already have left them, so it reads "processing", not "unpaid", and can be re-checked.
 const paymentProcessing = (order) =>
-  order.paymentMethod === "razorpay" && Boolean(order.paymentRef) && order.paymentStatus === "unpaid";
+  (order.paymentMethod === "razorpay" || order.paymentMethod === "cashfree") &&
+  Boolean(order.paymentRef) &&
+  order.paymentStatus === "unpaid";
+
+// How a paid online ticket was paid, for its chip.
+const PAID_WITH = { upi: "Paid · UPI", razorpay: "Paid · Razorpay", cashfree: "Paid online" };
 
 function PaymentChip({ order }) {
   const labels = {
     unpaid: ["Unpaid", "unpaid"],
     submitted: ["Awaiting confirmation", "pending"],
-    confirmed: ["Paid · Razorpay", "paid"],
+    confirmed: [PAID_WITH[order.paymentMethod] || "Paid online", "paid"],
     counter: ["Paid at counter", "counter"],
     failed: ["Payment failed", "unpaid"],
   };
@@ -2591,7 +2597,7 @@ function SalesTab({ call }) {
             <div className="stat">
               <span>Online</span>
               <strong><CountUp value={current.onlineCents} /></strong>
-              <em>Razorpay</em>
+              <em>UPI</em>
             </div>
             <div className="stat">
               <span>At the counter</span>

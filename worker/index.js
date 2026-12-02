@@ -1,6 +1,6 @@
 import { ensureDb } from "./db.js";
 import { handleApi } from "./api.js";
-import { json, withSecurityHeaders } from "./http.js";
+import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
 import site from "../site.json" with { type: "json" };
 
@@ -11,6 +11,8 @@ const WWW_HOST = `www.${new URL(SITE_URL).hostname}`;
 
 export default {
   async fetch(request, env, ctx) {
+    // The CSP allows only the active payment gateway's hosts.
+    const withSecurityHeaders = (response) => withHeaders(response, gatewayName(env));
     const url = new URL(request.url);
     if (url.hostname === WWW_HOST) return Response.redirect(`${SITE_URL}${url.pathname}${url.search}`, 301);
 

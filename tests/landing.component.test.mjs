@@ -192,7 +192,7 @@ test("a table café with a live gateway mentions online payment", async () => {
   const slug = "gw-tables";
   const page = await mount(slug, (rest) => (rest.startsWith("config") ? ok(configFor(slug, { gateway: true })) : tables()));
   try {
-    assert.match(page.text(), /UPI, card/);
+    assert.match(page.text(), /by UPI/);
   } finally {
     await page.unmount();
   }

@@ -1,0 +1,63 @@
+// Waiting for a UPI payment: ask the server every 3 s, for at most 3 minutes, whether it has cleared.
+// The browser never decides a payment is paid; it only reports what the verify route says.
+export const UPI_POLL_MS = 3000;
+export const UPI_POLL_LIMIT_MS = 3 * 60 * 1000;
+
+// A 10-digit Indian mobile number; +91, 91 or a leading 0 are dropped. The server checks it again.
+export function cleanMobile(value) {
+  const digits = String(value || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+const FAILED = ["FAILED", "USER_DROPPED", "CANCELLED", "VOID"];
+
+// One verify answer → "paid" | "failed" | "pending". `ignoreId` is an attempt that had already ended
+// before this one started, so its failure is not this attempt's.
+export function classifyPayment(result, ignoreId = null) {
+  if (!result) return "pending";
+  if (result.paymentStatus === "confirmed") return "paid";
+  // A payment Cashfree took but the server refused (wrong amount): staff have to look at it.
+  if (result.reason) return "failed";
+  if (FAILED.includes(result.state) && (!result.paymentId || result.paymentId !== ignoreId)) return "failed";
+  return "pending";
+}
+
+// Calls check() now and then every intervalMs until it says paid or failed, or limitMs has passed
+// ("timeout"). onState gets every outcome. Returns stop(). Timers and clock are injectable for tests.
+export function pollPayment({
+  check,
+  onState,
+  ignoreId = null,
+  intervalMs = UPI_POLL_MS,
+  limitMs = UPI_POLL_LIMIT_MS,
+  now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  const start = now();
+  let timer = null;
+  let stopped = false;
+  const tick = async () => {
+    let result = null;
+    try {
+      result = await check();
+    } catch {
+      result = null; // a network blip is not an answer: keep waiting
+    }
+    if (stopped) return;
+    const outcome = classifyPayment(result, ignoreId);
+    if (outcome === "pending" && now() - start >= limitMs) {
+      stopped = true;
+      onState("timeout", result);
+      return;
+    }
+    if (outcome !== "pending") stopped = true;
+    onState(outcome, result);
+    if (!stopped) timer = setTimer(tick, intervalMs);
+  };
+  tick();
+  return () => {
+    stopped = true;
+    if (timer) clearTimer(timer);
+  };
+}

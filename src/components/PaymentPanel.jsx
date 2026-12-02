@@ -3,14 +3,16 @@ import { api } from "../lib/api.js";
 import { loadSiteConfig } from "../lib/config.js";
 import { loadRazorpay } from "../lib/razorpay.js";
 import { money } from "../lib/money.js";
-import { gatewayEnabled } from "../lib/payments.js";
+import { gatewayEnabled, gatewayProvider } from "../lib/payments.js";
 import { MotionButton } from "./MotionButton.jsx";
+import CashfreePay from "./CashfreePay.jsx";
 
 export const CONFIRM_POLL_MS = 2500;
 const CONFIRM_POLLS = 24; // about a minute
 
-// This build takes money through Razorpay only — no UPI ID is shown to guests, so nothing can be
-// transferred to a handle the café is not watching. Paying at the counter stays as the offline option.
+// Online money goes through the deployment's gateway only: Cashfree (UPI only), or Razorpay after a
+// rollback. No UPI ID is shown to guests, so nothing can be transferred to a handle the café is not
+// watching. Paying at the counter stays as the offline option.
 export default function PaymentPanel({ order, onUpdated, trackToken }) {
   const [config, setConfig] = useState(null);
   const [busy, setBusy] = useState("");
@@ -55,6 +57,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
 
   // Same rule the checkout uses, so a café is never shown a pay button this deployment cannot honour.
   const gateway = gatewayEnabled(config);
+  const provider = gatewayProvider(config);
 
   const startCheckout = async () => {
     setBusy("checkout");
@@ -149,7 +152,11 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
         </p>
       </header>
 
-      {gateway ? (
+      {provider === "cashfree" ? (
+        <div className="gateway">
+          <CashfreePay order={order} trackToken={trackToken} onUpdated={onUpdated} onCounter={payAtCounter} counterBusy={busy === "counter"} />
+        </div>
+      ) : gateway ? (
         <div className="gateway">
           {paidId ? (
             <div className="checkout-status" role="status">
@@ -158,7 +165,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
               </p>
               <p className="muted small">
                 {slow
-                  ? "Razorpay is taking longer than usual. Please don't pay again: show this screen to staff if it doesn't update."
+                  ? "The payment is taking longer than usual. Please don't pay again: show this screen to staff if it doesn't update."
                   : "This updates by itself in a few seconds. Please don't pay again."}
               </p>
             </div>
@@ -169,7 +176,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
               </MotionButton>
 
               <p className="muted small center">
-                UPI, cards, netbanking and wallets · the order confirms itself once the payment clears.
+                The order confirms itself once the payment clears.
               </p>
 
               <button type="button" className="link-btn center-self" onClick={payAtCounter} disabled={Boolean(busy)}>

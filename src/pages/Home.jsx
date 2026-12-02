@@ -27,7 +27,7 @@ import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "
 // Same as index.html, so coming back here from another page restores the homepage's own.
 const HOME_TITLE = "CornerQR – QR code ordering for cafés in India";
 const HOME_DESCRIPTION =
-  "CornerQR lets guests scan a QR code, order from their phone and pay by UPI or card. Orders land on your kitchen screen. Free pilot for your first café.";
+  "CornerQR lets guests scan a QR code, order from their phone and pay with UPI. Orders land on your kitchen screen. Free pilot for your first café.";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
 const DEMO_MENU_PATH = "/c/counter-cafe/menu"; // the live demo café guests can try
@@ -51,12 +51,12 @@ const GUEST_NOTES = [
 ];
 const HOW = [
   ["Guest scans", "A QR code on the table or at the counter opens your menu in the phone's browser. Nothing to download."],
-  ["Orders and pays", "They pick items, add a note, and pay with UPI, card, netbanking or wallet, or choose to pay at the counter."],
+  ["Orders and pays", "They pick items, add a note, and pay with UPI, or choose to pay at the counter."],
   ["You prepare", "The order appears on your screen with a sound alert. Tap to move it along, and the guest sees live progress on their phone."],
 ];
 const FEATURES = [
   ["Table or counter mode", "Dine-in QR codes per table, or one counter QR with pickup numbers that reset every day."],
-  ["Online payments", "UPI, cards, netbanking and wallets through Razorpay, with paid and unpaid orders kept apart on your board."],
+  ["Online payments", "UPI payments processed by Cashfree Payments, with paid and unpaid orders kept apart on your board."],
   ["Live order board", "New, preparing and ready columns that refresh within seconds, with a sound when an order arrives."],
   ["Menu you control", "Add items, prices, photos and veg or non-veg marks. Switch an item off the moment it sells out."],
   ["Order tracking for guests", "Guests follow their order on their own phone and see when it is ready, so the counter stays calm."],
@@ -65,12 +65,12 @@ const FEATURES = [
 const COMPARE = [
   ["Changing a price", "Reprint the menu", "Edit it, live in seconds"],
   ["Taking an order", "A waiter writes it down", "Straight onto your screen"],
-  ["Paying", "Wait for the bill", "UPI or card on their phone"],
+  ["Paying", "Wait for the bill", "UPI on their phone"],
   ["Sold out items", "Found out at the table", "Switched off in one tap"],
 ];
 const FAQS = [
   ["Do my guests need to install an app?", "No. They scan the QR code and the menu opens in their phone browser."],
-  ["How do I get paid?", "Online payments go through Razorpay, and Razorpay settles the money to your bank account. Guests can also choose to pay at the counter."],
+  ["How do I get paid?", "Online payments are by UPI, processed by Cashfree Payments, which settles the money to your bank account. Guests can also choose to pay at the counter."],
   ["Does it work for counter pickup as well as tables?", "Yes. Choose table service with a QR code per table, or counter pickup with one QR code and a pickup number that resets daily."],
   ["Can I run more than one café?", "Yes. Each café has its own menu, owner login and QR codes."],
   ["What does CornerQR cost?", `${COMPANY.price} per café per month in Indian rupees, after a free first month. You can cancel at any time before the next renewal.`],
@@ -277,7 +277,7 @@ function Hero({ mode, setMode }) {
               <span className="cq-word cq-w3">Pay.</span> <RotatingWord />
             </h1>
             <p className="cq-lede cq-fu cq-d3">
-              CornerQR puts your menu on every table. Guests scan a QR code, order from their phone and pay with UPI or card. The order lands straight on your kitchen screen. No app to install, no waiting for a waiter.
+              CornerQR puts your menu on every table. Guests scan a QR code, order from their phone and pay with UPI. The order lands straight on your kitchen screen. No app to install, no waiting for a waiter.
             </p>
             <div className="cq-cta cq-fu cq-d4">
               <MotionLink href={DEMO_MENU_PATH} className="cq-btn cq-btn-accent" primary magnetic={tryMagnet}>Try the demo menu</MotionLink>
@@ -570,7 +570,7 @@ export default function Home() {
             <p className="cq-eyebrow cq-accent">Monthly plan</p>
             <p className="cq-h cq-price">{price ? <CountUp {...price} /> : MONTHLY_PRICE || "Ask us"}</p>
             <p className="cq-mute3">per café, per month, after the free first month. Cancel any time.</p>
-            <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by email, phone and WhatsApp</li><li>Payment gateway charges are billed by Razorpay</li></ul>
+            <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by email, phone and WhatsApp</li><li>Payment gateway charges are billed by Cashfree Payments</li></ul>
             <MotionLink href="#contact" className="cq-btn cq-btn-dark">Ask about this plan</MotionLink>
           </Item>
         </Reveal>

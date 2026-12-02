@@ -17,6 +17,8 @@ export const CAFE_RATE_LIMIT_PREFIXES = [
   "totp",
   "pay:razorpay",
   "payclaim:razorpay",
+  "pay:cashfree",
+  "payclaim:cashfree",
   "ownerstart",
   "ownerclaim",
 ];

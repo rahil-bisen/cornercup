@@ -120,9 +120,9 @@ export default function OrderStatus() {
   // A served or cancelled order will not change again, so there is nothing left to poll for.
   const finished = Boolean(order) && (order.status === "served" || order.status === "cancelled");
 
-  // Only an online (Razorpay) order needs the café config, to say "TEST MODE" while test keys are on;
-  // a counter order never fetches it.
-  const online = Boolean(order) && order.paymentMethod === "razorpay";
+  // Only an online order needs the café config, to say "TEST MODE" while test keys or the sandbox are
+  // on; a counter order never fetches it.
+  const online = Boolean(order) && ["razorpay", "cashfree", "upi"].includes(order.paymentMethod);
   useEffect(() => {
     if (!online) return undefined;
     let cancelled = false;

@@ -1253,7 +1253,8 @@ export default {
           url: String(target),
           method: (init && init.method) || "GET",
           // The credential itself is never returned to a test, only whether one was sent.
-          hasAuth: Boolean(init && init.headers && init.headers.authorization),
+          hasAuth: Boolean(init && init.headers && (init.headers.authorization || init.headers["x-client-secret"])),
+          apiVersion: (init && init.headers && init.headers["x-api-version"]) || null,
           body: init && init.body ? String(init.body) : null,
         });
         if (body.gateUrl) {
@@ -1303,6 +1304,11 @@ export default {
           RAZORPAY_KEY_ID: "rzp_test_harness",
           RAZORPAY_KEY_SECRET: "harness-razorpay-secret",
           RAZORPAY_WEBHOOK_SECRET: "harness-webhook-secret",
+          // Razorpay unless a test asks for Cashfree with env: { PAYMENT_PROVIDER: "cashfree" }.
+          PAYMENT_PROVIDER: "razorpay",
+          CASHFREE_APP_ID: "harness-cashfree-app",
+          CASHFREE_SECRET_KEY: "harness-cashfree-secret",
+          CASHFREE_ENV: "sandbox",
           ...(body.env || {}),
         }, target, {
           waitUntil() {},

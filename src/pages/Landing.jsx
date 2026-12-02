@@ -15,7 +15,7 @@ export default function Landing() {
   useCafeTitle(config, "", isCafeNotFound(configError));
   // Counter-service cafés have no tables to scan, so they skip this page for the menu.
   const counterService = Boolean(config && config.service && config.service.mode === "counter");
-  // Only promise UPI/cards/wallets when this café can actually take an online payment.
+  // Only promise UPI payments when this café can actually take an online payment.
   const online = gatewayEnabled(config);
 
   // A guest who already scanned a table in this tab (and came back here through a footer link) keeps
@@ -135,7 +135,7 @@ export default function Landing() {
               <strong>Send it to the kitchen</strong>
               <p className="muted small">
                 {online
-                  ? "Pay securely at your table — UPI, card or wallet, no app to install."
+                  ? "Pay securely at your table by UPI, no app to install."
                   : "Your order goes straight to the kitchen — pay at the counter, no app to install."}
               </p>
             </div>
