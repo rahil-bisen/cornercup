@@ -484,16 +484,6 @@ test("Cashfree on Android: one tap opens the UPI app chooser (upiApp intent), a 
     assert.equal(paid[0].paymentSessionId, "session_1");
     assert.equal(paid[0].paymentMethod, made[0]);
     assert.match(page.text(), /Waiting for your UPI app/);
-    // Chrome may silently refuse to open the app when the tap was too long ago: a fresh tap opens it.
-    const openBtn = [...page.container.querySelectorAll("button")].find((b) => /^Open UPI app to pay ₹50\.00/.test(b.textContent.trim()));
-    assert.ok(openBtn, "an Open UPI app button is always there");
-    await act(async () => {
-      openBtn.click();
-    });
-    assert.equal(paid.length, 2, "the button opens the same session again");
-    assert.equal(paid[1].paymentSessionId, "session_1");
-    assert.equal(creates, 1, "and never creates another payment");
-    assert.ok([...page.container.querySelectorAll("button")].some((b) => /Pay another way/.test(b.textContent)));
     const before = page.calls.filter((c) => c.url.includes("/verify")).length;
     await act(async () => {
       window.document.dispatchEvent(new window.Event("visibilitychange"));

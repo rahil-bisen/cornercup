@@ -1,8 +1,7 @@
 // Paying online with Cashfree, UPI only. The server creates the Cashfree order (restricted to UPI) and
 // hands back a payment session; this card asks for the mobile number Cashfree requires (once per device), then:
 //   desktop: shows Cashfree's UPI QR code right here, to scan with any UPI app;
-//   Android: opens the phone's UPI app chooser (Cashfree's upiApp intent), with an "Open UPI app"
-//            button in case the browser didn't let it open by itself;
+//   Android: opens the phone's UPI app chooser straight away (Cashfree's upiApp intent);
 //   iPhone:  opens Cashfree's checkout, which lists the UPI apps.
 // Anything that can't be shown falls back to the checkout. Either way it then waits: the verify route
 // is asked every second for 10 s, then every 3 s, for up to 3 minutes, and at once whenever the guest
@@ -20,10 +19,9 @@ import { payMark } from "../lib/payTiming.js";
 
 export const UPI_ONLY_NOTE = "Online payments are by UPI only.";
 
-// Chrome opens a UPI app only from a click that still counts as the guest's own (about 5 s after a tap),
-// and blocks it silently otherwise. So the app is opened by itself only soon after Pay was tapped, and
-// the "Open UPI app" button (a fresh tap) is always on screen as well.
-const INTENT_WINDOW_MS = 3000;
+// The UPI app chooser has to open while the tap still counts as the guest's own (browsers allow about
+// 5 s); a slower start goes through the checkout, where the guest taps their app themselves.
+const INTENT_WINDOW_MS = 4000;
 const isAndroid = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
 
 export default function CashfreePay({ order, trackToken, onUpdated, onCounter, counterBusy }) {
@@ -36,9 +34,7 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
   const [phase, setPhase] = useState(() => (order.paymentMethod === "cashfree" && order.paymentStarted !== false ? "confirming" : "idle"));
   const startingRef = useRef(false);
   const [qr, setQr] = useState(null); // { cashfree, sessionId } while the desktop QR is on screen
-  const [intent, setIntent] = useState(null); // { cashfree, sessionId, tappedAt } while paying through a UPI app (Android)
-  const [appReady, setAppReady] = useState(false);
-  const appRef = useRef(null); // { cashfree, sessionId, component } once Cashfree's upiApp component is ready
+  const [intent, setIntent] = useState(null); // { cashfree, sessionId } while Android's UPI chooser opens
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [error, setError] = useState("");
@@ -192,45 +188,29 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qr]);
 
-  // Asks Cashfree to open the UPI app chooser for this session. Called straight from a tap (or within
-  // a few seconds of one), since that is the only time Chrome lets it open. Same Cashfree order every
-  // time, and Cashfree accepts at most one successful payment on it.
-  const openApp = () => {
-    const app = appRef.current;
-    if (!app) return;
-    payMark("open-upi-app");
-    Promise.resolve(app.cashfree.pay({ paymentMethod: app.component, paymentSessionId: app.sessionId, redirect: "if_required" }))
-      .then((result) => {
-        if (appRef.current !== app) return;
-        if (result && result.error) openCheckout(app.cashfree, app.sessionId);
-        else wait();
-      })
-      .catch(() => appRef.current === app && openCheckout(app.cashfree, app.sessionId));
-  };
-
-  // Android: Cashfree's upiApp component, mounted out of sight. If it can't load here (not supported,
-  // or the account lacks UPI intent) the checkout opens instead.
+  // Android: Cashfree's upiApp component, mounted out of sight, opens the phone's UPI app chooser
+  // directly. If it can't (not supported here, or the account lacks UPI intent) the checkout opens.
   useEffect(() => {
-    setAppReady(false);
-    appRef.current = null;
     if (!intent) return undefined;
-    const { cashfree, sessionId, tappedAt } = intent;
+    const { cashfree, sessionId } = intent;
     let done = false;
     let component;
     const fallback = () => {
       if (done) return;
       done = true;
-      appRef.current = null;
       openCheckout(cashfree, sessionId);
     };
     try {
       component = cashfree.create("upiApp", { values: { upiApp: "default", buttonText: "Pay", buttonIcon: false } });
       component.on("loaderror", fallback);
       component.on("ready", () => {
-        if (done) return;
-        appRef.current = { cashfree, sessionId, component };
-        setAppReady(true);
-        if (Date.now() - tappedAt < INTENT_WINDOW_MS) openApp();
+        payMark("open-upi-app");
+        Promise.resolve(cashfree.pay({ paymentMethod: component, paymentSessionId: sessionId, redirect: "if_required" }))
+          .then((result) => {
+            if (result && result.error && !done) fallback();
+            else if (!done) wait();
+          })
+          .catch(fallback);
       });
       component.mount(`#${intentId}`);
     } catch {
@@ -238,7 +218,6 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
     }
     return () => {
       done = true;
-      appRef.current = null;
       try {
         if (component) component.destroy();
       } catch {
@@ -291,9 +270,9 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
       }
       baselineRef.current = before && before.paymentId ? before.paymentId : null;
       const touch = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-      if (touch && isAndroid()) {
+      if (touch && isAndroid() && Date.now() - tappedAt < INTENT_WINDOW_MS) {
         wait();
-        setIntent({ cashfree, sessionId: payment.paymentSessionId, tappedAt });
+        setIntent({ cashfree, sessionId: payment.paymentSessionId });
       } else if (touch) {
         openCheckout(cashfree, payment.paymentSessionId);
       } else {
@@ -333,17 +312,7 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
           <p>
             <strong>{phase === "timeout" ? "We haven't seen the payment yet." : "Waiting for your UPI app…"}</strong>
           </p>
-          {intent && (
-            <>
-              <div id={intentId} className="sr-only" aria-hidden="true" />
-              <MotionButton className="btn primary" primary arrow={false} status={appReady ? "idle" : "busy"} onClick={openApp} disabled={!appReady}>
-                {appReady ? `Open UPI app to pay ${money(order.totalCents)}` : "Getting UPI ready…"}
-              </MotionButton>
-              <button type="button" className="link-btn center-self" onClick={() => openCheckout(intent.cashfree, intent.sessionId)}>
-                Pay another way
-              </button>
-            </>
-          )}
+          {intent && <div id={intentId} className="sr-only" aria-hidden="true" />}
           {qr && (
             <>
               <div id={qrId} className="upi-qr" />
@@ -353,9 +322,7 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
           <p className="muted small">
             {phase === "timeout"
               ? "If money left your account, tap “I've paid, check again”. Please don't pay twice."
-              : intent
-                ? "Didn't open? Tap “Open UPI app”. Approve the payment there; this page updates by itself."
-                : "Approve the payment in your UPI app. This updates by itself."}
+              : "Approve the payment in your UPI app. This updates by itself."}
           </p>
           <div className="upi-actions">
             <button type="button" className="btn" onClick={wait}>
