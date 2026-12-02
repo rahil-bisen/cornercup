@@ -5,9 +5,9 @@ You need two screens: a **phone** (the guest) and a **laptop or tablet** (the st
 
 | What | Address |
 | --- | --- |
-| Guest landing page | `https://corner-cup.rahilbisen8.workers.dev/c/chai-kona` |
-| Guest menu at table 3 | `https://corner-cup.rahilbisen8.workers.dev/c/chai-kona/t/3` |
-| Staff board | `https://corner-cup.rahilbisen8.workers.dev/c/chai-kona/owner` |
+| Guest landing page | `https://cornerqr.in/c/chai-kona` |
+| Guest menu at table 3 | `https://cornerqr.in/c/chai-kona/t/3` |
+| Staff board | `https://cornerqr.in/c/chai-kona/owner` |
 | Printable table QR codes | `qr-pack/demo/chai-kona-table-qr-codes.pdf` (tables 1–6) |
 
 The demo café takes payment **at the counter only**. Online payment is switched off on this deployment,

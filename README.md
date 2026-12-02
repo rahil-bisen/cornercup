@@ -193,7 +193,7 @@ that marks the order paid on its own.
    - deployed: `npx wrangler secret put RAZORPAY_KEY_ID`, then the same for `RAZORPAY_KEY_SECRET`
    - local: copy `.dev.vars.example` to `.dev.vars` (gitignored) and fill in the two values
 3. In Razorpay go to *Settings → Webhooks → Add webhook*:
-   - URL: `https://your-site/api/cafes/<slug>/webhooks/razorpay` (one webhook per café, or point every
+   - URL: `https://cornerqr.in/api/cafes/<slug>/webhooks/razorpay` (one webhook per café, or point every
      café's payments at the same slug if they share one Razorpay account)
    - Active events: `payment.captured`, `order.paid`, `payment.failed`
    - Set a webhook secret and put it in `RAZORPAY_WEBHOOK_SECRET` the same way
@@ -267,8 +267,11 @@ npm run deploy
 live `corner-cup` Worker). The `selfhost` environment in `wrangler.jsonc` is only for `wrangler dev`.
 
 `wrangler.jsonc` binds the existing `corner-cup` D1 database (`eefda06c-f8d6-483d-85f2-a6a21b1827d8`)
-as `DB` and the existing `corner-cup-images` R2 bucket as `IMAGES`. The initial deployment uses
-`workers.dev`; no custom-domain routes are configured.
+as `DB` and the existing `corner-cup-images` R2 bucket as `IMAGES`. The one public address is
+`https://cornerqr.in` (set once in `site.json`): `wrangler.jsonc` attaches `cornerqr.in` and `www.cornerqr.in`
+as custom domains and keeps `workers_dev` and `preview_urls` off, so a deploy cannot bring the old
+`workers.dev` address back. The Worker answers `www.cornerqr.in` with a 301 to the same path on
+`cornerqr.in`. Staging (`wrangler.staging.jsonc`) keeps its own `workers.dev` address.
 
 Before deployment, configure `ADMIN_SECRET` and `OPERATOR_PASSWORD` as Worker secrets. They are the only
 secrets `wrangler.jsonc` marks as required for a deploy: Wrangler refuses to deploy while a listed secret is

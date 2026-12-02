@@ -1,7 +1,7 @@
 # Deploying the demo-ready build to Cloudflare
 
 Exact steps to put the `demo-ready` branch on the existing Worker
-`https://corner-cup.rahilbisen8.workers.dev`. Hosting stays on Cloudflare (Workers + D1 + R2).
+`https://cornerqr.in`. Hosting stays on Cloudflare (Workers + D1 + R2).
 Run every command from the project folder in PowerShell.
 
 **Nothing here has been run against the live Worker yet.** Steps marked ⚠ change the live site or its
@@ -100,7 +100,7 @@ database), not **what** they do. To apply them safely:
 2. Trigger the first instance and check it answers:
 
    ```powershell
-   curl.exe -s https://corner-cup.rahilbisen8.workers.dev/api/health
+   curl.exe -s https://cornerqr.in/api/health
    ```
 
    Expect `{"status":"ok","database":"ok",…}`.
@@ -113,7 +113,7 @@ node scripts/demo-cafe.mjs --remote --confirm chai-kona
 ```
 
 It only touches the café at `/c/chai-kona` (see the script header and `tests/demo-cafe.test.mjs`).
-**First time only:** open `https://corner-cup.rahilbisen8.workers.dev/operator`, sign in, and use **Reset
+**First time only:** open `https://cornerqr.in/operator`, sign in, and use **Reset
 password** on Chai Kona Café to set its owner password. Keep it in your password manager.
 
 ## 6. Check every link
