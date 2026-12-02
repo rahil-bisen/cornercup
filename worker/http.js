@@ -24,6 +24,8 @@ const GATEWAY_HOSTS = {
     script: "https://sdk.cashfree.com",
     connect: "https://sdk.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com",
     frame: "https://sdk.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com",
+    // The checkout opens by posting a form into its frame (seen in the browser, 2026-12-02).
+    form: "https://sandbox.cashfree.com https://api.cashfree.com",
   },
   razorpay: {
     script: "https://checkout.razorpay.com",
@@ -48,7 +50,7 @@ const cspFor = (gateway) => {
   `frame-src ${hosts.frame}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  `form-action 'self'${hosts.form ? ` ${hosts.form}` : ""}`,
   "object-src 'none'",
   "media-src 'self'",
   "worker-src 'self'",

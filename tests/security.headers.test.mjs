@@ -44,7 +44,7 @@ function assertSecurityHeaders(headers, where) {
   assert.ok(csp.includes("frame-ancestors 'none'"), "framing refused by CSP as well as XFO");
   assert.ok(csp.includes("object-src 'none'"), "plugins refused");
   assert.ok(csp.includes("base-uri 'self'"), "base tag cannot be retargeted");
-  assert.ok(csp.includes("form-action 'self'"), "forms cannot post off-origin");
+  assert.match(csp, /form-action 'self'( https:\/\/(sandbox|api)\.cashfree\.com)*(;|$)/, "forms post only to the site and Cashfree's checkout");
   assert.equal(csp.includes("unsafe-inline"), false, "no inline script/style allowance");
   // Cashfree is the default gateway: its SDK script loads, and Razorpay's hosts are gone.
   assert.match(csp, /script-src [^;]*https:\/\/sdk\.cashfree\.com/, "Cashfree's SDK loads");
