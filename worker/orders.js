@@ -17,7 +17,7 @@ export function normalizeCheckoutBody(body, { counter }) {
   if (rawItems.length === 0) return { error: "empty" };
   if (rawItems.length > 40) return { error: "too_many" };
   const paymentMethod = body.paymentMethod === undefined ? "counter" : body.paymentMethod;
-  if (paymentMethod !== "counter" && paymentMethod !== "razorpay") return { error: "payment_method" };
+  if (!["counter", "razorpay", "cashfree"].includes(paymentMethod)) return { error: "payment_method" };
 
   const wanted = new Map();
   // A guest's note for one dish ("less sugar"), kept per item id. Two lines for the same item keep both

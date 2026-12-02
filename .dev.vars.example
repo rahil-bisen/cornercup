@@ -45,8 +45,17 @@ SEED_DEMO_DATA=true
 # refused while this is unset and the café has no password of its own.
 OWNER_PASSWORD=
 
-# Razorpay — this build takes online payments through Razorpay only.
-# Without the key secret the guest is offered counter payment instead; there is no direct-UPI fallback.
+# Online payments: "cashfree" (default, UPI only) or "razorpay" (rollback). Without the chosen
+# gateway's keys the guest is offered counter payment instead; there is no direct-UPI fallback.
+PAYMENT_PROVIDER=cashfree
+
+# Cashfree Payment Gateway (UPI only). Sandbox keys come from the Cashfree sandbox dashboard.
+# CASHFREE_ENV is "sandbox" or "production" and must match the keys.
+CASHFREE_APP_ID=
+CASHFREE_SECRET_KEY=
+CASHFREE_ENV=sandbox
+
+# Razorpay — used only when PAYMENT_PROVIDER=razorpay.
 RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=
 RAZORPAY_WEBHOOK_SECRET=

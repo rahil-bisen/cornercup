@@ -78,6 +78,16 @@ import {
 import { drainProviderRevocations, queueProviderRevocationsStatement } from "./revocations.js";
 import { claimDigest, randomToken } from "./pkce.js";
 import { salesCsv, salesCsvStatements, salesRange, salesReport, salesStatements } from "./sales.js";
+import {
+  cashfreeApi,
+  cashfreeConfigured,
+  cashfreeOrderBody,
+  cashfreeTestMode,
+  indianMobile,
+  paidMethod,
+  toPaise,
+  verifyCashfreeSignature,
+} from "./cashfree.js";
 import { archiveStatements, deleteStatements, isRemovalGuardFailure, restoreStatements } from "./cafe-removal.js";
 import {
   cafeSettings,
@@ -419,6 +429,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
   // Razorpay's dashboard accepts exactly one webhook URL; both spellings reach the same handler.
   if (path[0] === "razorpay" && path[1] === "webhook" && method === "POST") return razorpayWebhook(request, env, cafe, ctx);
   if (path[0] === "webhooks" && path[1] === "razorpay" && method === "POST") return razorpayWebhook(request, env, cafe, ctx);
+  if (path[0] === "cashfree" && path[1] === "webhook" && method === "POST") return cashfreeWebhook(request, env, cafe, ctx);
 
   if (path[0] === "orders") {
     if (method === "POST" && path.length === 1) return createOrder(request, env, cafe);
@@ -433,6 +444,12 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
     }
     if (method === "POST" && path.length === 5 && path[2] === "payment" && path[3] === "razorpay" && path[4] === "verify") {
       return verifyRazorpayPayment(request, env, cafe, path[1], ctx);
+    }
+    if (method === "POST" && path.length === 4 && path[2] === "payment" && path[3] === "cashfree") {
+      return createCashfreePayment(request, env, cafe, path[1], url);
+    }
+    if (method === "POST" && path.length === 5 && path[2] === "payment" && path[3] === "cashfree" && path[4] === "verify") {
+      return verifyCashfreePayment(request, env, cafe, path[1], ctx);
     }
   }
 
@@ -1080,10 +1097,13 @@ function razorpayTestMode(env) {
   return String(env.RAZORPAY_KEY_ID || "").startsWith("rzp_test_");
 }
 
-// This deployment sells the Razorpay version and nothing else. The direct-UPI board lives in a
-// separate build, so a guest here can never be sent to a UPI ID that no one is watching.
+// Which gateway takes online payments: PAYMENT_PROVIDER picks it ("cashfree" by default, "razorpay" to
+// roll back), and a gateway without its keys means "none" (guests pay at the counter). Only the chosen
+// gateway's routes and webhook run; the other one answers 503. There is still no direct-UPI fallback,
+// so a guest can never be sent to a UPI ID that no one is watching.
 function paymentProvider(env) {
-  return razorpayConfigured(env) ? "razorpay" : "none";
+  if (env.PAYMENT_PROVIDER === "razorpay") return razorpayConfigured(env) ? "razorpay" : "none";
+  return cashfreeConfigured(env) ? "cashfree" : "none";
 }
 
 // Table service or counter service. Both are decided per café from the staff panel and stored in
@@ -1111,10 +1131,12 @@ function getConfig(env, cafe) {
     ownerAuth: cafe.owner_auth === "workos" ? "workos" : "local",
     payments: {
       provider,
-      gateway: provider === "razorpay",
+      gateway: provider !== "none",
       keyId: provider === "razorpay" ? env.RAZORPAY_KEY_ID : null,
-      // Test keys: checkout and the board say "TEST MODE: no real money".
-      testMode: provider === "razorpay" && razorpayTestMode(env),
+      // Which Cashfree environment the browser SDK must start in.
+      ...(provider === "cashfree" ? { mode: cashfreeTestMode(env) ? "sandbox" : "production" } : {}),
+      // Test keys or sandbox: checkout and the board say "TEST MODE: no real money".
+      testMode: provider === "razorpay" ? razorpayTestMode(env) : provider === "cashfree" && cashfreeTestMode(env),
     },
   });
 }
@@ -1307,7 +1329,7 @@ async function createOrder(request, env, cafe) {
   if (normalized.error === "too_many") return json({ error: "That's a big order — please split it into two." }, 400);
   if (normalized.error === "payment_method") return json({ error: "Choose a supported payment method." }, 400);
   if (normalized.error) return json({ error: "One of those items isn't valid." }, 400);
-  if (normalized.paymentMethod === "razorpay" && !razorpayConfigured(env)) {
+  if (normalized.paymentMethod !== "counter" && normalized.paymentMethod !== paymentProvider(env)) {
     return json({ error: "Online payments aren't switched on yet." }, 503);
   }
 
@@ -2035,7 +2057,9 @@ async function settleRazorpayPayment(env, cafe, order, payment, ctx, { source, c
   }
   if (status !== "captured") return refuse("not-captured", status || "unknown");
 
-  if (await markRazorpayPaid(env, cafe, order.id, order.payment_ref, id, ctx)) return { status: "confirmed" };
+  if (await markOnlinePaid(env, cafe, { orderId: order.id, ref: order.payment_ref, paymentId: id, method: "razorpay" }, ctx)) {
+    return { status: "confirmed" };
+  }
   // Settled some other way in the meantime (paid at the counter, or the other confirmation path won).
   const now = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
     .bind(order.id, cafe.id)
@@ -2051,15 +2075,28 @@ async function adminRecheckPayment(request, env, cafe, id) {
   if (!csrf.ok) {
     return json({ error: "That request couldn't be verified. Reload the board and try again." }, 403);
   }
-  if (!razorpayConfigured(env)) return json({ error: "Online payments aren't switched on." }, 503);
   const order = await env.DB.prepare(
-    "SELECT id, total_cents, payment_status, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
+    "SELECT id, total_cents, payment_status, payment_method, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
   )
     .bind(String(id || ""), cafe.id)
     .first();
   if (!order) return json({ error: "Order not found." }, 404);
   if (!order.payment_ref) return json({ error: "This order has no online payment to check." }, 409);
   if (order.payment_status === "confirmed") return json({ ok: true, paymentStatus: "confirmed" });
+
+  if (order.payment_method === "cashfree") {
+    if (paymentProvider(env) !== "cashfree") return json({ error: "Online payments aren't switched on." }, 503);
+    const result = await settleCashfreeOrder(env, cafe, order, null, "recheck");
+    if (result.unreachable) return json({ error: "We couldn't reach Cashfree. Try again in a moment." }, 502);
+    return json({
+      ok: true,
+      paymentStatus: result.status,
+      ...(result.state ? { states: [result.state] } : {}),
+      ...(result.reason ? { reason: result.reason } : {}),
+    });
+  }
+
+  if (paymentProvider(env) !== "razorpay") return json({ error: "Online payments aren't switched on." }, 503);
 
   const list = await razorpayApi(env, `/orders/${encodeURIComponent(order.payment_ref)}/payments`);
   if (!list) return json({ error: "We couldn't reach Razorpay. Try again in a moment." }, 502);
@@ -2085,19 +2122,20 @@ const ALL_INSTANT_SQL =
   "CASE WHEN EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.serve_instantly = 0) " +
   "THEN 'preparing' ELSE 'served' END";
 
-async function markRazorpayPaid(env, cafe, orderId, razorpayOrderId, paymentId, ctx) {
+// `method` is what the order records as paid with: "razorpay", or "upi" for Cashfree UPI.
+async function markOnlinePaid(env, cafe, { orderId, ref, paymentId, method }, ctx) {
   const now = new Date().toISOString();
   // The same statement moves a still-'new' ticket on, since the money has arrived: to 'served' when
   // every line is "serve instantly", otherwise to 'preparing'. SQLite evaluates every SET expression
   // against the row as it was, so the CASEs see the old status. A ticket staff already moved, or
   // cancelled, keeps its status; the payment guard makes a second confirmation change nothing at all.
   const result = await env.DB.prepare(
-    "UPDATE orders SET payment_status = 'confirmed', payment_method = 'razorpay', payment_txn = ?, paid_at = ?, updated_at = ?, " +
+    "UPDATE orders SET payment_status = 'confirmed', payment_method = ?, payment_txn = ?, paid_at = ?, updated_at = ?, " +
       `status = CASE WHEN status = 'new' THEN (${ALL_INSTANT_SQL}) ELSE status END, ` +
       "auto_advanced = CASE WHEN status = 'new' THEN 1 ELSE auto_advanced END " +
       `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND ${AWAITING_PAYMENT_SQL}`
   )
-    .bind(paymentId, now, now, orderId, cafe.id, razorpayOrderId)
+    .bind(method, paymentId, now, now, orderId, cafe.id, ref)
     .run();
 
   const changed = Boolean(result.meta && result.meta.changes);
@@ -2108,8 +2146,9 @@ async function markRazorpayPaid(env, cafe, orderId, razorpayOrderId, paymentId, 
       .bind(orderId, cafe.id)
       .first();
     if (row && row.payment_status === "counter") {
-      console.error("Razorpay payment arrived for an order already paid at the counter; refund one of them", {
+      console.error("Online payment arrived for an order already paid at the counter; refund one of them", {
         cafeId: cafe.id,
+        method,
         order: orderId,
         payment: paymentId,
       });
@@ -2177,6 +2216,8 @@ async function sendOwnerAlert(env, cafe, orderId, paymentId) {
 
 // Razorpay signs the raw body with the webhook secret; nothing is trusted until that checks out.
 async function razorpayWebhook(request, env, cafe, ctx) {
+  // Rolled back to only when PAYMENT_PROVIDER says so: with Cashfree on, this route does nothing.
+  if (paymentProvider(env) !== "razorpay") return json({ error: "Webhook is not configured." }, 503);
   const secret = env.RAZORPAY_WEBHOOK_SECRET;
   if (!secret) return json({ error: "Webhook is not configured." }, 503);
 
@@ -2240,6 +2281,275 @@ async function razorpayWebhook(request, env, cafe, ctx) {
   }
 
   return json({ ok: true, ignored: event.event || "unknown-event" });
+}
+
+/* ---------------------------------------------------------------- cashfree */
+// Cashfree takes online payments by UPI only. The ticket's own id is the Cashfree order_id, stored in
+// payment_ref with payment_method 'cashfree' while it waits; once paid, payment_method records how it
+// was paid ("upi"). The browser is never trusted: every confirmation comes from Cashfree's API.
+
+const CASHFREE_ORDER_COLUMNS = "id, table_label, status, total_cents, payment_status, payment_method, payment_ref";
+
+function cashfreePaymentPayload(env, order, sessionId) {
+  return {
+    payment: {
+      provider: "cashfree",
+      mode: cashfreeTestMode(env) ? "sandbox" : "production",
+      paymentSessionId: sessionId,
+      amount: order.total_cents,
+      currency: "INR",
+    },
+  };
+}
+
+// The checkout session for a Cashfree order that already exists (a retry, a reopened page, or a create
+// that lost a race). A paid one settles here instead of being paid twice.
+async function existingCashfreeSession(env, cafe, order) {
+  const found = await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref || order.id)}`);
+  if (!found.ok || !found.data) return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
+  if (toPaise(found.data.order_amount) !== order.total_cents) {
+    console.error("Cashfree order amount differs from the ticket", { order: order.id });
+    return json({ error: "This payment can't be completed online. Please pay at the counter." }, 409);
+  }
+  if (found.data.order_status === "PAID") {
+    const result = await settleCashfreeOrder(env, cafe, { ...order, payment_ref: order.payment_ref || order.id, payment_method: "cashfree" }, null, "create");
+    return json({ error: "This order is already paid.", paymentStatus: result.status }, 409);
+  }
+  if (found.data.order_status !== "ACTIVE" || !found.data.payment_session_id) {
+    return json({ error: "This payment link has expired. Please pay at the counter." }, 409);
+  }
+  return json(cashfreePaymentPayload(env, order, found.data.payment_session_id), 200);
+}
+
+// Creates (or reuses) the Cashfree order for a ticket and hands the browser its payment_session_id.
+// The guest must present the tracking token, the same per-order budget and per-order claim as Razorpay
+// apply, and the amount is the stored total: nothing in the request body can change what is charged.
+async function createCashfreePayment(request, env, cafe, id, url) {
+  if (paymentProvider(env) !== "cashfree") return json({ error: "Online payments aren't switched on yet." }, 503);
+
+  const authorised = await authorisedOrder(env, cafe, id, readTrackToken(request));
+  if (!authorised) return json({ error: "We couldn't find that order." }, 404);
+  const body = (await readJson(request, BODY_LIMITS.payment)) || {};
+
+  try {
+    const attempt = await touchRateLimit(env, `pay:cashfree:${cafe.id}:${authorised.id}`, RAZORPAY_CREATE_MAX, RAZORPAY_CREATE_WINDOW_MS, RAZORPAY_CREATE_MAX + 1);
+    if (attempt.count > RAZORPAY_CREATE_MAX) {
+      return json({ error: "Too many payment attempts for this order. Please wait a few minutes." }, 429);
+    }
+  } catch (err) {
+    console.error("Payment rate-limit check failed", { error: err && err.message ? err.message : String(err) });
+    return json({ error: "We couldn't start that payment. Please try again." }, 503);
+  }
+
+  const readOrder = () =>
+    env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`).bind(id, cafe.id).first();
+  const unpayable = (order) => {
+    if (!order) return json({ error: "We couldn't find that order." }, 404);
+    if (order.payment_status === "confirmed") return json({ error: "This order is already paid." }, 409);
+    if (order.status === "cancelled") return json({ error: "This order was cancelled by the café." }, 409);
+    if (order.payment_method === "cashfree" && order.payment_ref) return existingCashfreeSession(env, cafe, order);
+    return null;
+  };
+
+  const first = await readOrder();
+  const early = unpayable(first);
+  if (early) return early;
+
+  // Cashfree requires a customer phone. It goes to Cashfree with this order and is not stored here.
+  const phone = indianMobile(body.phone);
+  if (!phone) return json({ error: "Enter a 10-digit mobile number to pay by UPI.", code: "phone" }, 400);
+
+  const claimKey = `payclaim:cashfree:${cafe.id}:${authorised.id}`;
+  let claimOwner;
+  try {
+    claimOwner = await claimPaymentCreation(env, claimKey, PAYMENT_CLAIM_TTL_MS);
+  } catch (err) {
+    console.error("Payment claim failed", { error: err && err.message ? err.message : String(err) });
+    return json({ error: "We couldn't start that payment. Please try again." }, 503);
+  }
+  if (!claimOwner) {
+    return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
+  }
+  const renewal = setInterval(() => {
+    renewPaymentClaim(env, claimKey, claimOwner, PAYMENT_CLAIM_TTL_MS).catch((err) => {
+      console.error("Payment claim renewal failed", { error: err && err.message ? err.message : String(err) });
+    });
+  }, PAYMENT_CLAIM_RENEW_MS);
+
+  try {
+    const current = await readOrder();
+    const late = unpayable(current);
+    if (late) return late;
+
+    // Webhook and return addresses on the site that served this request (https://cornerqr.in on live).
+    const origin = url.protocol === "https:" ? url.origin : "https://cornerqr.in";
+    const created = await cashfreeApi(env, "/orders", {
+      method: "POST",
+      body: cashfreeOrderBody({ order: current, slug: cafe.slug, phone, origin }),
+    });
+    let sessionId = created.ok && created.data ? created.data.payment_session_id : null;
+    if (!created.ok && created.status === 409) {
+      // Cashfree already has this order id (an earlier attempt whose reply was lost): use that one.
+      const persistedRef = await persistCashfreeRef(env, cafe, current.id, claimKey, claimOwner);
+      if (!persistedRef) return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
+      return existingCashfreeSession(env, cafe, { ...current, payment_method: "cashfree", payment_ref: current.id });
+    }
+    if (!created.ok) {
+      return created.status === 504
+        ? json({ error: "The payment gateway took too long to answer. Please try again." }, 504)
+        : json({ error: "The payment gateway rejected this order. Please try again." }, 502);
+    }
+    if (!sessionId) {
+      console.error("Cashfree order response carried no payment session", { order: current.id });
+      return json({ error: "The payment gateway rejected this order. Please try again." }, 502);
+    }
+    if (!(await persistCashfreeRef(env, cafe, current.id, claimKey, claimOwner))) {
+      return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
+    }
+    return json(cashfreePaymentPayload(env, current, sessionId), 200);
+  } finally {
+    clearInterval(renewal);
+    await releasePaymentClaim(env, claimKey, claimOwner);
+  }
+}
+
+// Written only while this request still holds the claim, and never onto a paid ticket.
+async function persistCashfreeRef(env, cafe, orderId, claimKey, claimOwner) {
+  const persisted = await env.DB.prepare(
+    "UPDATE orders SET payment_method = 'cashfree', payment_ref = ?, updated_at = ? " +
+      "WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed' " +
+      "AND EXISTS (SELECT 1 FROM rate_limits WHERE key = ? AND owner = ?)"
+  )
+    .bind(orderId, new Date().toISOString(), orderId, cafe.id, claimKey, claimOwner)
+    .run();
+  return Number(persisted.meta && persisted.meta.changes) === 1;
+}
+
+// The browser asks "has it cleared?" (after the UPI app, and every 3 s while it waits). The answer
+// comes from Cashfree's own list of payments for this order, never from anything the browser sends.
+async function verifyCashfreePayment(request, env, cafe, id, ctx) {
+  if (paymentProvider(env) !== "cashfree") return json({ error: "Online payments aren't switched on yet." }, 503);
+  const authorised = await authorisedOrder(env, cafe, id, readTrackToken(request));
+  if (!authorised) return json({ error: "We couldn't find that order." }, 404);
+  const order = await env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`)
+    .bind(id, cafe.id)
+    .first();
+  if (!order) return json({ error: "We couldn't find that order." }, 404);
+  if (order.payment_status === "confirmed") return json({ ok: true, paymentStatus: "confirmed" });
+  if (order.payment_method !== "cashfree" || !order.payment_ref) {
+    return json({ ok: true, paymentStatus: order.payment_status, state: "NOT_ATTEMPTED" });
+  }
+  const result = await settleCashfreeOrder(env, cafe, order, ctx, "verify");
+  if (result.unreachable) return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
+  return json({
+    ok: true,
+    paymentStatus: result.status,
+    ...(result.state ? { state: result.state } : {}),
+    ...(result.reason ? { reason: result.reason } : {}),
+  });
+}
+
+// Fetches the order's payments from Cashfree and settles on a SUCCESS one. Returns
+// { status, state?, reason? } (state: the latest attempt's Cashfree status) or { unreachable: true }.
+async function settleCashfreeOrder(env, cafe, order, ctx, source) {
+  const res = await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref)}/payments`);
+  if (!res.ok) return { unreachable: true };
+  const payments = Array.isArray(res.data) ? res.data.filter(Boolean) : [];
+  const success = payments.find((p) => p.payment_status === "SUCCESS");
+  if (success) return settleCashfreePayment(env, cafe, order, success, ctx, source);
+  const state = payments.some((p) => p.payment_status === "PENDING")
+    ? "PENDING"
+    : (payments[0] && payments[0].payment_status) || "NOT_ATTEMPTED";
+  return { status: order.payment_status, state };
+}
+
+// A payment entity Cashfree's API returned: it must have succeeded, in INR, for exactly what is owed.
+// Every refusal is logged with ids, status and amounts only.
+async function settleCashfreePayment(env, cafe, order, payment, ctx, source) {
+  const paymentId = payment.cf_payment_id == null ? null : String(payment.cf_payment_id);
+  const refuse = (reason) => {
+    console.error("Cashfree payment not settled", {
+      source,
+      reason,
+      order: order.id,
+      payment: paymentId,
+      status: payment.payment_status || null,
+      group: payment.payment_group || null,
+      expected: order.total_cents,
+      received: payment.payment_amount ?? null,
+    });
+    return { status: order.payment_status === "confirmed" ? "confirmed" : order.payment_status, reason, state: payment.payment_status || null };
+  };
+  if (!paymentId) return refuse("no-payment");
+  if (payment.payment_status !== "SUCCESS") return refuse("not-success");
+  if ((payment.payment_currency || "INR") !== "INR") return refuse("currency-mismatch");
+  // Not "at least": exactly what the ticket owes.
+  if (toPaise(payment.payment_amount) !== order.total_cents) return refuse("amount-mismatch");
+  const method = paidMethod(payment);
+  if (method !== "upi") console.error("Cashfree payment was not UPI; recorded as it was", { order: order.id, group: payment.payment_group || null });
+
+  if (await markOnlinePaid(env, cafe, { orderId: order.id, ref: order.payment_ref, paymentId, method }, ctx)) {
+    return { status: "confirmed", state: "SUCCESS" };
+  }
+  const now = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?").bind(order.id, cafe.id).first();
+  return { status: now ? now.payment_status : "confirmed", state: "SUCCESS" };
+}
+
+// Cashfree signs timestamp + raw body with the secret key. Nothing in the body is trusted: a success
+// event is re-confirmed with the API, and failure events only ever move a ticket that is still waiting.
+// Every handler is idempotent (Cashfree delivers at least once, in no fixed order) and answers 200 once
+// the signature checks out, so Cashfree stops retrying.
+async function cashfreeWebhook(request, env, cafe, ctx) {
+  if (paymentProvider(env) !== "cashfree") return json({ error: "Webhook is not configured." }, 503);
+  const raw = await readText(request, BODY_LIMITS.webhook);
+  const valid = await verifyCashfreeSignature(
+    env.CASHFREE_SECRET_KEY,
+    raw,
+    request.headers.get("x-webhook-timestamp") || "",
+    request.headers.get("x-webhook-signature") || ""
+  );
+  if (!valid) return json({ error: "Invalid signature." }, 401);
+
+  let event;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return json({ error: "Invalid payload." }, 400);
+  }
+  const data = (event && event.data) || {};
+  const ourOrderId = data.order && data.order.order_id ? String(data.order.order_id) : null;
+  if (!ourOrderId) return json({ ok: true, ignored: "no-order-reference" });
+
+  const order = await env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`)
+    .bind(ourOrderId, cafe.id)
+    .first();
+  if (!order) return json({ ok: true, ignored: "unknown-order" });
+  if (order.payment_status === "confirmed") return json({ ok: true, alreadyConfirmed: true });
+  if (order.payment_ref !== ourOrderId || order.payment_method !== "cashfree") {
+    console.error("Cashfree webhook for an order with no Cashfree payment", { order: ourOrderId, type: event.type });
+    return json({ ok: true, ignored: "order-mismatch" });
+  }
+
+  if (event.type === "PAYMENT_SUCCESS_WEBHOOK") {
+    const result = await settleCashfreeOrder(env, cafe, order, ctx, "webhook");
+    // Cashfree could not be asked: a 5xx makes it deliver again later.
+    if (result.unreachable) return json({ error: "Couldn't confirm with Cashfree yet." }, 503);
+    if (result.reason) return json({ ok: true, ignored: result.reason });
+    return json(result.status === "confirmed" ? { ok: true, confirmed: true } : { ok: true, ignored: "not-paid", state: result.state });
+  }
+
+  if (event.type === "PAYMENT_FAILED_WEBHOOK" || event.type === "PAYMENT_USER_DROPPED_WEBHOOK") {
+    const payment = data.payment || {};
+    await env.DB.prepare(
+      "UPDATE orders SET payment_status = 'failed', payment_txn = ?, updated_at = ? " +
+        `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND payment_method = 'cashfree' AND ${AWAITING_PAYMENT_SQL}`
+    )
+      .bind(payment.cf_payment_id == null ? null : String(payment.cf_payment_id), new Date().toISOString(), ourOrderId, cafe.id, ourOrderId)
+      .run();
+    return json({ ok: true, failed: true });
+  }
+
+  return json({ ok: true, ignored: event.type || "unknown-event" });
 }
 
 async function hmacHex(secret, message) {

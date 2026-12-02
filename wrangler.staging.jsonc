@@ -28,7 +28,10 @@
     "SERVICE_MODE": "counter",
     "CAFE_TZ_OFFSET_MIN": "330",
     // Staging takes Razorpay test keys only: a key that doesn't start with rzp_test_ keeps payments off.
-    "RAZORPAY_TEST_KEYS_ONLY": "true"
+    "RAZORPAY_TEST_KEYS_ONLY": "true",
+    // Staging always runs Cashfree's sandbox.
+    "PAYMENT_PROVIDER": "cashfree",
+    "CASHFREE_ENV": "sandbox"
   },
   "observability": {
     "enabled": true
