@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
 import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../lib/config.js";
@@ -9,7 +9,8 @@ import { filterMenu, searchUseful, vegFilterUseful } from "../lib/menuFilter.js"
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
 import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
-import CartSheet from "../components/CartSheet.jsx";
+import { m } from "motion/react";
+import { SNAPPY, useEnter, useMotionReady } from "../lib/motionRoot.jsx";
 import {
   abandonPendingCheckout,
   checkoutAction,
@@ -304,7 +305,19 @@ export default function Menu() {
   );
 
   const itemCount = lines.reduce((sum, line) => sum + line.qty, 0);
+  // The sheet (and its animation code) downloads with the first item added, well before it can be
+  // opened, and then stays mounted so it can slide closed.
+  const sheetUsed = useRef(false);
+  if (itemCount > 0 || sheetOpen) sheetUsed.current = true;
   const total = lines.reduce((sum, line) => sum + line.item.priceCents * line.qty, 0);
+
+  // The item most recently added from the menu, for its "+1" (n changes on every tap).
+  const [lastAdd, setLastAdd] = useState({ id: null, n: 0 });
+  const addOne = (itemId) => {
+    setQty(itemId, (cart[itemId] || 0) + 1);
+    setLastAdd((cur) => ({ id: itemId, n: cur.n + 1 }));
+  };
+  const cartBump = useEnter({ scale: 1.4 }, { scale: 1 });
 
   const setQty = (itemId, qty) => {
     setCart((current) => {
@@ -668,32 +681,39 @@ export default function Menu() {
                           {item.available &&
                             (cart[item.id] ? (
                               <div className="stepper">
-                                <button
+                                <m.button
                                   type="button"
+                                  whileTap={PRESS}
+                                  transition={SNAPPY}
                                   onClick={() => setQty(item.id, (cart[item.id] || 0) - 1)}
                                   aria-label={`Remove one ${item.name}`}
                                 >
                                   −
-                                </button>
+                                </m.button>
                                 <span>{cart[item.id]}</span>
-                                <button
+                                <m.button
                                   type="button"
-                                  onClick={() => setQty(item.id, (cart[item.id] || 0) + 1)}
+                                  whileTap={PRESS}
+                                  transition={SNAPPY}
+                                  onClick={() => addOne(item.id)}
                                   aria-label={`Add one ${item.name}`}
                                 >
                                   +
-                                </button>
+                                </m.button>
                               </div>
                             ) : (
-                              <button
+                              <m.button
                                 type="button"
                                 className="add-btn"
-                                onClick={() => setQty(item.id, 1)}
+                                whileTap={PRESS}
+                                transition={SNAPPY}
+                                onClick={() => addOne(item.id)}
                                 aria-label={`Add ${item.name} to your order`}
                               >
                                 +
-                              </button>
+                              </m.button>
                             ))}
+                          {lastAdd.id === item.id && <PlusOne key={lastAdd.n} />}
                         </div>
                       </div>
                     </li>
@@ -708,7 +728,9 @@ export default function Menu() {
       {itemCount > 0 && (
         <div className="cart-bar-wrap">
           <button type="button" className="cart-bar" onClick={() => setSheetOpen(true)}>
-            <span className="cart-count">{itemCount}</span>
+            <m.span key={itemCount} className="cart-count" {...cartBump} transition={SNAPPY}>
+              {itemCount}
+            </m.span>
             <span className="cart-label">{itemCount === 1 ? "item" : "items"} in your order</span>
             <span className="cart-total">{money(total)}</span>
             <span className="cart-arrow" aria-hidden="true">
@@ -736,26 +758,53 @@ export default function Menu() {
         </div>
       )}
 
-      <CartSheet
-        open={sheetOpen}
-        lines={lines}
-        note={note}
-        onNote={setNote}
-        itemNotes={itemNotes}
-        onItemNote={setItemNote}
-        onQty={setQty}
-        onClose={() => setSheetOpen(false)}
-        onPlace={placeOrder}
-        total={total}
-        placing={placing}
-        error={placeError}
-        payOnline={payOnline}
-        testMode={paymentTestMode(config)}
-        orderingClosed={orderingClosed}
-        orderingClosedMessage={ORDERING_CLOSED_MESSAGE}
-        tableLabel={counterService ? "Pickup order" : data && data.table ? data.table.label : `Table ${activeTable}`}
-      />
+      {sheetUsed.current && (
+        <Suspense fallback={null}>
+          <CartSheet
+            open={sheetOpen}
+            lines={lines}
+            note={note}
+            onNote={setNote}
+            itemNotes={itemNotes}
+            onItemNote={setItemNote}
+            onQty={setQty}
+            onClose={() => setSheetOpen(false)}
+            onPlace={placeOrder}
+            total={total}
+            placing={placing}
+            error={placeError}
+            payOnline={payOnline}
+            testMode={paymentTestMode(config)}
+            orderingClosed={orderingClosed}
+            orderingClosedMessage={ORDERING_CLOSED_MESSAGE}
+            tableLabel={counterService ? "Pickup order" : data && data.table ? data.table.label : `Table ${activeTable}`}
+          />
+        </Suspense>
+      )}
     </main>
+  );
+}
+
+const CartSheet = lazy(() => import("../components/CartSheet.jsx"));
+
+// Squeezed on press and released on a bouncy spring, so a tap pops.
+const PRESS = { scale: 0.85 };
+
+// A small "+1" that floats up from an add button and fades. Decoration only: nothing until Motion has
+// loaded, and hidden from screen readers (the quantity itself is announced).
+function PlusOne() {
+  const ready = useMotionReady();
+  if (!ready) return null;
+  return (
+    <m.span
+      className="plus-one"
+      aria-hidden="true"
+      initial={{ opacity: 1, y: 0 }}
+      animate={{ opacity: 0, y: -26 }}
+      transition={{ duration: 0.7, ease: "easeOut" }}
+    >
+      +1
+    </m.span>
   );
 }
 

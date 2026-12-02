@@ -286,7 +286,16 @@ export default function OrderStatus() {
               return (
                 <li key={step.key} className={`timeline-step ${state}`} aria-current={state === "active" ? "step" : undefined}>
                   <span className="timeline-dot" aria-hidden="true">
-                    {state === "done" ? "✓" : index + 1}
+                    {state === "done" ? (
+                      "✓"
+                    ) : state === "active" && step.key === "ready" ? (
+                      // The "ready" moment: a check that draws itself in (CSS, see .tick-draw).
+                      <svg className="tick-draw" viewBox="0 0 24 24" width="16" height="16" fill="none">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    ) : (
+                      index + 1
+                    )}
                   </span>
                   <div>
                     <strong>{step.title}</strong>

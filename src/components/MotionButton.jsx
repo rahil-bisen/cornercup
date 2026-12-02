@@ -6,10 +6,11 @@
 //   - `status` ("idle" | "busy" | "done") on async buttons: a spinner replaces the label while busy, a
 //     check draws in when done, and the button refuses clicks while busy so nothing is sent twice.
 // Starting styles are never rendered on the server (the homepage is prerendered and the CSP blocks
-// style attributes): hover and tap states render nothing until they happen.
+// style attributes): hover and tap states render nothing until they happen. The spinner, check and
+// ripple are plain CSS (styles.css, .mb-*), so this file adds nothing beyond `m` to the main bundle.
 import { forwardRef, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AnimatePresence, m } from "motion/react";
+import { m } from "motion/react";
 import { SNAPPY } from "../lib/motionRoot.jsx";
 
 const MLink = m.create(Link);
@@ -21,15 +22,12 @@ const ARROW = { hover: { x: 4 } };
 
 function Ripples({ ripples, onDone }) {
   return ripples.map((r) => (
-    <m.span
+    <span
       key={r.id}
       className="mb-ripple"
       aria-hidden="true"
       style={{ left: r.x - r.size / 2, top: r.y - r.size / 2, width: r.size, height: r.size }}
-      initial={{ scale: 0, opacity: 0.35 }}
-      animate={{ scale: 1, opacity: 0 }}
-      transition={{ duration: 0.6, ease: "easeOut" }}
-      onAnimationComplete={() => onDone(r.id)}
+      onAnimationEnd={() => onDone(r.id)}
     />
   ));
 }
@@ -38,7 +36,8 @@ function useRipples(enabled) {
   const [ripples, setRipples] = useState([]);
   const next = useRef(0);
   const add = (e) => {
-    if (!enabled) return;
+    // No ripple for reduced motion: with animations off it would never end (or fade).
+    if (!enabled || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const size = Math.max(rect.width, rect.height) * 2.2;
     const id = ++next.current;
@@ -61,20 +60,18 @@ function Inner({ children, primary, arrow, status, ripples, onRippleDone }) {
           </m.span>
         )}
       </span>
-      <AnimatePresence>
-        {status === "busy" && (
-          <m.span key="busy" className="mb-state" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <span className="mb-spinner" />
-          </m.span>
-        )}
-        {status === "done" && (
-          <m.span key="done" className="mb-state" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <m.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.35, ease: "easeOut" }} />
-            </svg>
-          </m.span>
-        )}
-      </AnimatePresence>
+      {status === "busy" && (
+        <span className="mb-state" aria-hidden="true">
+          <span className="mb-spinner" />
+        </span>
+      )}
+      {status === "done" && (
+        <span className="mb-state" aria-hidden="true">
+          <svg className="tick-draw" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1" />
+          </svg>
+        </span>
+      )}
     </>
   );
 }

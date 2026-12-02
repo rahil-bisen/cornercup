@@ -7,7 +7,7 @@
 // they are scrolled to. Whatever is already on screen when the page opens never blinks out.
 import { createElement, useEffect, useRef, useState } from "react";
 import { m, stagger, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { SPRING } from "../lib/motionRoot.jsx";
+import { SPRING, useMotionReady } from "../lib/motionRoot.jsx";
 
 const VIEWPORT = { once: true, margin: "0px 0px -12% 0px" };
 const HIDE_NOW = { duration: 0 };
@@ -76,11 +76,12 @@ export function CountUp({ to, prefix = "", suffix = "", className }) {
   const ref = useRef(null);
   const below = useStartsBelowFold(ref);
   const reduced = useReducedMotion();
+  const ready = useMotionReady();
   const value = useSpring(to, { visualDuration: 1.1, bounce: 0, restDelta: 0.5 });
   const text = useTransform(() => `${prefix}${Math.round(value.get()).toLocaleString("en-IN")}${suffix}`);
   useEffect(() => {
-    if (below && !reduced) value.jump(0);
-  }, [below, reduced, value]);
+    if (below && ready && !reduced) value.jump(0);
+  }, [below, ready, reduced, value]);
   return (
     <m.span ref={ref} className={className} viewport={VIEWPORT} onViewportEnter={() => value.set(to)}>
       {text}

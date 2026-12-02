@@ -4,6 +4,7 @@ import { loadSiteConfig } from "../lib/config.js";
 import { loadRazorpay } from "../lib/razorpay.js";
 import { money } from "../lib/money.js";
 import { gatewayEnabled } from "../lib/payments.js";
+import { MotionButton } from "./MotionButton.jsx";
 
 export const CONFIRM_POLL_MS = 2500;
 const CONFIRM_POLLS = 24; // about a minute
@@ -163,9 +164,9 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
             </div>
           ) : (
             <>
-              <button type="button" className="btn primary" onClick={startCheckout} disabled={Boolean(busy)}>
+              <MotionButton className="btn primary" primary arrow={false} status={busy === "checkout" ? "busy" : "idle"} onClick={startCheckout} disabled={Boolean(busy)}>
                 {busy === "checkout" ? "Opening checkout…" : `Pay ${money(order.totalCents)}`}
-              </button>
+              </MotionButton>
 
               <p className="muted small center">
                 UPI, cards, netbanking and wallets · the order confirms itself once the payment clears.
@@ -182,9 +183,9 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
           <p className="pay-hint">
             Online payment isn&apos;t switched on for this café yet, so pay at the counter when you leave.
           </p>
-          <button type="button" className="btn primary" onClick={payAtCounter} disabled={Boolean(busy)}>
+          <MotionButton className="btn primary" primary arrow={false} status={busy === "counter" ? "busy" : "idle"} onClick={payAtCounter} disabled={Boolean(busy)}>
             {busy === "counter" ? "Saving…" : "I'll pay at the counter"}
-          </button>
+          </MotionButton>
         </div>
       )}
 

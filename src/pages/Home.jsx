@@ -13,7 +13,7 @@ import "./home.css";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
-import { SPRING } from "../lib/motionRoot.jsx";
+import { SPRING, useEnter } from "../lib/motionRoot.jsx";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
@@ -212,7 +212,8 @@ function RotatingWord() {
     const id = setInterval(() => setIndex((n) => n + 1), 3000);
     return () => clearInterval(id);
   }, []);
-  const enter = index > 0 ? { initial: { opacity: 0, y: "0.35em" }, animate: { opacity: 1, y: 0 } } : {};
+  const slideIn = useEnter({ opacity: 0, y: "0.35em" }, { opacity: 1, y: 0 });
+  const enter = index > 0 ? slideIn : {};
   return (
     <span className="cq-word cq-w4 cq-amber cq-rot">
       <AnimatePresence mode="wait" initial={false}>
@@ -332,7 +333,8 @@ function HowItWorks() {
     });
   });
   const progress = useSpring(scrollYProgress, { stiffness: 220, damping: 32, restDelta: 0.001 });
-  const enter = moved ? { initial: { opacity: 0, y: "40%" }, animate: { opacity: 1, y: 0 } } : {};
+  const slideIn = useEnter({ opacity: 0, y: "40%" }, { opacity: 1, y: 0 });
+  const enter = moved ? slideIn : {};
   return (
     <section id="how" ref={ref} className={mounted ? "cq-wrap cq-sec cq-story armed" : "cq-wrap cq-sec cq-story"}>
       <Reveal as="h2" className="cq-h cq-h2">How it works</Reveal>
@@ -372,6 +374,7 @@ const TICK = {
 };
 
 function FaqItem({ q, a, open, onToggle }) {
+  const grow = useEnter({ height: 0, opacity: 0 }, { height: "auto", opacity: 1 });
   return (
     <div className="cq-qa">
       <button type="button" aria-expanded={open} onClick={onToggle}>
@@ -383,8 +386,7 @@ function FaqItem({ q, a, open, onToggle }) {
           <m.div
             key="a"
             className="cq-answer"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
+            {...grow}
             exit={{ height: 0, opacity: 0 }}
             transition={{ type: "spring", visualDuration: 0.3, bounce: 0 }}
           >
