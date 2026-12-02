@@ -528,18 +528,22 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
 
       // Anything that became a paid ticket since the previous poll is worth a nod — staff are not
       // staring at this screen, they are making coffee.
+      // seen: order id → whether it was already paid at the previous check. A ticket is worth a nod
+      // when it first appears ready to make, or when an online payment for it lands later (the guest
+      // usually opens checkout after the order is already on the board).
       if (seen.current) {
-        const fresh = next.filter(
-          (order) =>
-            !seen.current.has(order.id) &&
-            (counterOnlyRef.current || settled(order) || order.paymentMethod === "counter")
-        );
+        const fresh = next.filter((order) => {
+          if (!seen.current.has(order.id)) {
+            return counterOnlyRef.current || settled(order) || order.paymentMethod === "counter";
+          }
+          return !seen.current.get(order.id) && order.paymentStatus === "confirmed";
+        });
         if (fresh.length) {
           setArrived(fresh.map((order) => order.id));
           beep();
         }
       }
-      seen.current = new Set(next.map((order) => order.id));
+      seen.current = new Map(next.map((order) => [order.id, settled(order)]));
     } catch (err) {
       setError(err.message);
     }
@@ -807,6 +811,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                             says where it goes. Old orders without a number keep their code. */}
                         <p className="order-table">
                           {hasDailyNumber(order) ? `Order ${orderLabel(order)}` : order.tableLabel}
+                          {order.autoAdvanced && (
+                            <span className="auto-tag" title="Moved automatically when the online payment arrived">
+                              Auto
+                            </span>
+                          )}
                         </p>
                         <p className="order-id">{hasDailyNumber(order) ? order.tableLabel : `#${order.id}`}</p>
                         {(order.paymentTxn || order.paymentRef) && (
@@ -1208,6 +1217,7 @@ function MenuTab({ call, csrfToken }) {
     emoji: "🍽️",
     available: true,
     diet: "",
+    serveInstantly: false,
   });
   const [saving, setSaving] = useState(false);
   // A ref is the synchronous guard: two submits in the same tick both see `saving === false` in the
@@ -1366,13 +1376,14 @@ function MenuTab({ call, csrfToken }) {
       emoji: item.emoji,
       available: item.available,
       diet: item.diet || "",
+      serveInstantly: Boolean(item.serveInstantly),
     });
     setNotice("");
     setAnnouncement(`Editing ${item.name}.`);
   };
 
   const resetForm = (category = "Coffee") =>
-    setForm({ name: "", category, description: "", price: "", emoji: "🍽️", available: true, diet: "" });
+    setForm({ name: "", category, description: "", price: "", emoji: "🍽️", available: true, diet: "", serveInstantly: false });
 
   const cancelEdit = () => {
     setEditItem(null);
@@ -1424,6 +1435,7 @@ function MenuTab({ call, csrfToken }) {
           priceCents,
           available: form.available,
           diet: form.diet || null,
+          serveInstantly: form.serveInstantly,
         }),
       });
       setEditItem(null);
@@ -1457,6 +1469,7 @@ function MenuTab({ call, csrfToken }) {
           emoji: form.emoji,
           priceCents: priceCentsFor(form.price),
           diet: form.diet || null,
+          serveInstantly: form.serveInstantly,
         }),
       });
       resetForm(form.category);
@@ -1701,6 +1714,18 @@ function MenuTab({ call, csrfToken }) {
             {form.available ? "Available on the menu" : "Sold out"}
           </span>
         </label>
+        <label className="field">
+          <span>Serve instantly</span>
+          <span className="muted small">
+            <input
+              type="checkbox"
+              checked={form.serveInstantly}
+              onChange={(event) => setForm({ ...form, serveInstantly: event.target.checked })}
+            />{" "}
+            Handed over straight away (no kitchen step). An order paid online with only these items is
+            marked served at once.
+          </span>
+        </label>
         <div className="add-grid">
           <button type="submit" className="btn primary" disabled={saving || editItem === null}>
             {saving ? "Saving…" : "Save changes"}
@@ -1774,6 +1799,18 @@ function MenuTab({ call, csrfToken }) {
               onChange={(event) => setForm({ ...form, description: event.target.value })}
               placeholder="Toasted, with whipped butter"
             />
+          </label>
+          <label className="field">
+            <span>Serve instantly</span>
+            <span className="muted small">
+              <input
+                type="checkbox"
+                checked={form.serveInstantly}
+                onChange={(event) => setForm({ ...form, serveInstantly: event.target.checked })}
+              />{" "}
+              Handed over straight away (no kitchen step). An order paid online with only these items is
+              marked served at once.
+            </span>
           </label>
           <button type="submit" className="btn primary" disabled={saving}>
             {saving ? "Adding…" : "Add to menu"}

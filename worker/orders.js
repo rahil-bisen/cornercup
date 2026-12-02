@@ -192,8 +192,8 @@ export function isDailyNumberCollision(err) {
 // to somebody else's ticket.
 export function itemInsertStatement(env, p, fail = false) {
   return env.DB.prepare(
-    "INSERT INTO order_items (order_id, menu_item_id, name, emoji, price_cents, qty, note) " +
-      "SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
+    "INSERT INTO order_items (order_id, menu_item_id, name, emoji, price_cents, qty, note, serve_instantly) " +
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
       "SELECT 1 FROM orders WHERE id = ? AND cafe_id = ? AND idempotency_key = ? AND fingerprint = ?)"
   ).bind(
     p.orderId,
@@ -203,6 +203,7 @@ export function itemInsertStatement(env, p, fail = false) {
     p.priceCents,
     p.qty,
     p.note || "",
+    p.serveInstantly ? 1 : 0,
     p.orderId,
     p.cafeId,
     p.key,

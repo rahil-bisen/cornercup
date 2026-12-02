@@ -283,6 +283,7 @@ test("saving sends one CSRF-protected PATCH with every edited field", async () =
       priceCents: 5550,
       available: false,
       diet: null,
+      serveInstantly: false,
     });
 
     assert.equal(editForm(page.container), undefined, "the form closes after a successful save");

@@ -337,3 +337,18 @@ test("a confirmed or counter-paid order shows no Pay button", async () => {
     }
   }
 });
+
+test("an all-instant order paid online shows Served and asks the guest to collect it", async () => {
+  const order = { ...ORDER, paymentMethod: "razorpay", paymentStatus: "confirmed", status: "served", autoAdvanced: true, tableId: null, queueNo: 3 };
+  const page = await mount(`http://localhost/c/instant-cafe/order/ABC123#t=${TOKEN}`, (url) =>
+    url.includes("/config") ? reply(CONFIG) : reply({ order })
+  );
+  try {
+    await settle();
+    assert.match(page.text(), /Collect your order/);
+    assert.match(page.text(), /collect your order at the counter/i);
+    assert.doesNotMatch(page.text(), /Pay ₹/);
+  } finally {
+    await page.unmount();
+  }
+});
