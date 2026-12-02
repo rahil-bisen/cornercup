@@ -16,6 +16,7 @@ import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
 import DrawUnderline from "../components/motion/DrawUnderline.jsx";
+import QrBuild from "../components/motion/QrBuild.jsx";
 import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "./homeMotion.jsx";
 
 // Every effect on this page is listed in ANIMATION.md.
@@ -287,23 +288,7 @@ function Hero({ mode, setMode }) {
               <div className="cq-qrcard">
                 <p className="cq-eyebrow cq-accent">{mode === "table" ? "Table 7" : "Counter pickup"}</p>
                 <p className="cq-h cq-qrtitle">Scan to order</p>
-                <div className="cq-qrbox">
-                  <svg viewBox="0 0 200 200" role="img" aria-label="Illustration of a QR code">
-                    <rect width="200" height="200" rx="14" fill="#fff" />
-                    <g fill="#241711"><rect x="16" y="16" width="52" height="52" rx="6" /><rect x="132" y="16" width="52" height="52" rx="6" /><rect x="16" y="132" width="52" height="52" rx="6" /></g>
-                    <g fill="#fff"><rect x="26" y="26" width="32" height="32" rx="3" /><rect x="142" y="26" width="32" height="32" rx="3" /><rect x="26" y="142" width="32" height="32" rx="3" /></g>
-                    <g fill="#241711"><rect x="35" y="35" width="14" height="14" rx="2" /><rect x="151" y="35" width="14" height="14" rx="2" /><rect x="35" y="151" width="14" height="14" rx="2" />
-                      <rect x="82" y="16" width="12" height="12" /><rect x="100" y="28" width="12" height="12" /><rect x="82" y="46" width="12" height="12" /><rect x="108" y="52" width="12" height="12" /><rect x="16" y="82" width="12" height="12" /><rect x="40" y="88" width="12" height="12" /><rect x="82" y="82" width="12" height="12" /><rect x="104" y="94" width="12" height="12" /><rect x="132" y="82" width="12" height="12" /><rect x="160" y="94" width="12" height="12" /><rect x="82" y="116" width="12" height="12" /><rect x="108" y="126" width="12" height="12" /><rect x="136" y="116" width="12" height="12" /><rect x="82" y="150" width="12" height="12" /><rect x="104" y="166" width="12" height="12" /><rect x="132" y="146" width="12" height="12" /><rect x="156" y="136" width="12" height="12" /><rect x="164" y="164" width="12" height="12" /></g>
-                  </svg>
-                  <div className="cq-scanline" aria-hidden="true" />
-                  <i className="cq-brk cq-tl" aria-hidden="true" /><i className="cq-brk cq-tr" aria-hidden="true" /><i className="cq-brk cq-bl" aria-hidden="true" /><i className="cq-brk cq-br" aria-hidden="true" />
-                </div>
-                <div className="cq-okrow">
-                  <span className="cq-ok" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e7a24a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5 9-10" /></svg>
-                    Scanned · menu opened
-                  </span>
-                </div>
+                <QrBuild />
                 <p className="cq-hint">{mode === "table" ? "Point your camera. The menu opens instantly at your table." : "Scan at the counter, order, then collect when your number is called."}</p>
                 <div className="cq-seg" role="group" aria-label="Choose how the café serves">
                   <button type="button" aria-pressed={mode === "table"} className={mode === "table" ? "on" : ""} onClick={() => setMode("table")}>Table service</button>
