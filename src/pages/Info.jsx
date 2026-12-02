@@ -43,7 +43,7 @@ const PAGES = {
         "The café must keep its login details private and tell us promptly if it suspects someone else has used them.",
       ]],
       ["4. Payments for food and drink", [
-        "Where a café offers online payment, the payment is processed by our payment partner, Razorpay. We do not see or store guests' card, UPI or bank details. Guests can also choose to pay at the counter where the café offers it.",
+        "Where a café offers online payment, it is by UPI only and is processed by our payment partner, Cashfree Payments. We do not see or store guests' UPI or bank details. Guests can also choose to pay at the counter where the café offers it.",
         "The sale of food and drink is between the guest and the café. Questions about an order, its quality or a refund for food go to the café first.",
       ]],
       ["5. Acceptable use", [
@@ -72,14 +72,14 @@ const PAGES = {
     sections: [
       ["Information we collect", [
         "Café owners: your name, email address, phone number, café name and address, the menu you create, and the details of your account and sign-in.",
-        "Guests: the items in an order, any note you add, the table or order number, the time of the order, and the status of your payment. We do not ask guests to create an account. We do not collect or store card, UPI or bank details.",
+        "Guests: the items in an order, any note you add, the table or order number, the time of the order, and the status of your payment. We do not ask guests to create an account. We do not collect or store UPI or bank details. To pay online, a guest gives a mobile number, which goes to Cashfree Payments for that payment and is not kept by us.",
         "Technical data: basic logs (such as address and browser type) and small files (cookies or similar storage) that keep a session signed in or remember a table during a visit.",
       ]],
       ["How we use it", [
         "To run the service: show menus, pass orders to the café, show order progress, confirm payments, keep accounts secure, give support, and meet legal and tax obligations. We do not sell personal information and we do not use guests' orders for advertising.",
       ]],
       ["Who we share it with", [
-        "The café sees the orders placed with it. Our payment partner Razorpay processes online payments under its own privacy policy. We use cloud hosting and database providers to run the service. We share information with authorities only when the law requires it.",
+        "The café sees the orders placed with it. Our payment partner Cashfree Payments processes online UPI payments under its own privacy policy. We use cloud hosting and database providers to run the service. We share information with authorities only when the law requires it.",
       ]],
       ["Security and how long we keep data", [
         "Passwords are stored in hashed form and access to café accounts is protected by sign-in controls. No online service is perfectly secure, so we cannot promise absolute security.",
@@ -110,7 +110,7 @@ const PAGES = {
         "If you were charged by mistake, charged twice for the same period, or charged after a valid cancellation, tell us within 30 days and we will review it. An approved refund is returned to the original payment method within 5 to 7 business days of approval. Your bank may need extra time to show it.",
       ]],
       ["Guests' food orders", [
-        "Food and drink are sold by the café, not by us. Refunds for an order, such as for a wrong or missing item, are handled by the café that took the order. Where an online payment failed but money left your account, it is normally returned automatically by the payment provider within a few business days; write to us if it is not.",
+        "Food and drink are sold by the café, not by us. Refunds for an order, such as for a wrong or missing item, are handled by the café that took the order. Where an online UPI payment failed but money left your account, it is normally returned automatically by Cashfree Payments to the same UPI account within a few business days; write to us if it is not.",
       ]],
       ["Contact", [`${COMPANY.name}, ${COMPANY.address}. Email ${COMPANY.email}. Phone +91 ${COMPANY.phone}.`]],
     ],

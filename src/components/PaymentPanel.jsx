@@ -165,7 +165,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
               </p>
               <p className="muted small">
                 {slow
-                  ? "Razorpay is taking longer than usual. Please don't pay again: show this screen to staff if it doesn't update."
+                  ? "The payment is taking longer than usual. Please don't pay again: show this screen to staff if it doesn't update."
                   : "This updates by itself in a few seconds. Please don't pay again."}
               </p>
             </div>
@@ -176,7 +176,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
               </MotionButton>
 
               <p className="muted small center">
-                UPI, cards, netbanking and wallets · the order confirms itself once the payment clears.
+                The order confirms itself once the payment clears.
               </p>
 
               <button type="button" className="link-btn center-self" onClick={payAtCounter} disabled={Boolean(busy)}>

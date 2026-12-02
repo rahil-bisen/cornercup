@@ -149,7 +149,7 @@ test("terms, privacy and refunds describe the gateway when the café has one", a
   for (const page of ["terms", "privacy", "refund"]) {
     const view = await mount(`legal-on-${page}`, page, { gateway: true });
     try {
-      assert.match(view.text(), /payment gateway/i, `${page} names the gateway`);
+      assert.match(view.text(), /Cashfree Payments/, `${page} names the gateway`);
     } finally {
       await view.unmount();
     }
