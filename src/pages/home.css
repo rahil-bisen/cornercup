@@ -258,7 +258,14 @@ html{scroll-behavior:smooth}
 .du-line path{fill:none;stroke:#c2410c;stroke-width:3px;stroke-linecap:round;vector-effect:non-scaling-stroke}
 /* <QrBuild> (src/components/motion/QrBuild.jsx). Until the script takes over (.qb-live) the squares stay
    hidden, and show by themselves at 2.4s if it never does. Then: build, one scan (.qb-scan), pill pop. */
-.qb-mods{animation:cq-qrshow 0s 2.4s both}
+.qb-code{position:relative;aspect-ratio:1;background:#fff;border-radius:14px}
+.qb-mods{position:absolute;inset:8%;display:grid;grid-template-columns:repeat(21,1fr);grid-template-rows:repeat(21,1fr);animation:cq-qrshow 0s 2.4s both}
+.qb-sq{margin:6%;border-radius:18%;background:var(--cq-ink)}
+.qb-finder{position:absolute;width:33.333%;height:33.333%;border-radius:11%;background:var(--cq-ink)}
+.qb-finder::before,.qb-finder::after{content:"";position:absolute;border-radius:8%}
+.qb-finder::before{inset:14.29%;background:#fff}
+.qb-finder::after{inset:28.57%;background:var(--cq-ink)}
+.qb-tl{top:0;left:0}.qb-tr{top:0;right:0}.qb-bl{bottom:0;left:0}
 .qb-live .qb-mods{animation:none}
 @keyframes cq-qrshow{from{opacity:0}to{opacity:1}}
 .qb-scan .cq-scanline{animation:cq-scan 1.1s ease-in-out}

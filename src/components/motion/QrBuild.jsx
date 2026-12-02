@@ -5,16 +5,23 @@
 //
 // Props: pill (the pill's text), label (the code's accessible name), off (true: no intro, just the code).
 //
-// The page is prerendered and the CSP blocks style attributes, so the server renders the finished code.
+// The squares are HTML spans in a 21 × 21 CSS grid (empty cells are plain spans), so their transform and
+// opacity run on the compositor: animating SVG children instead made every frame repaint the SVG on the
+// main thread. The page is prerendered and the CSP blocks style attributes, so the server renders the
+// finished code, with no inline positions.
 // CSS (home.css, .qb) keeps the squares hidden for the first moments and shows them by itself at 2.4s
 // if this never takes over; reduced motion shows the finished code and pill at once.
 import { useEffect, useRef, useState } from "react";
-import { m, stagger, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useMotionReady } from "../../lib/motionRoot.jsx";
 
-const CELL = 8;
-const ORIGIN = 16; // 21 cells × 8 = 168, centred in the 200 × 200 card
 const N = 21;
+const FINDERS = [
+  ["tl", 0, 0],
+  ["tr", N - 7, 0],
+  ["bl", 0, N - 7],
+];
+const inFinderZone = (c, r) => FINDERS.some(([, fc, fr]) => c >= fc - 1 && c <= fc + 7 && r >= fr - 1 && r <= fr + 7);
 
 // Small seeded random numbers, so the pattern and the scatter are the same on the server and in the page.
 function random(seed) {
@@ -27,39 +34,41 @@ function random(seed) {
   };
 }
 
-const FINDERS = [
-  [0, 0],
-  [N - 7, 0],
-  [0, N - 7],
-];
-const inFinderZone = (c, r) => FINDERS.some(([fc, fr]) => c >= fc - 1 && c <= fc + 7 && r >= fr - 1 && r <= fr + 7);
-
 function buildPattern() {
   const rand = random(24);
   const scatter = () => ({ dx: (rand() * 2 - 1) * 60, dy: (rand() * 2 - 1) * 60, r: (rand() * 2 - 1) * 90 });
-  const squares = [];
+  const cells = []; // row by row; null for an empty cell
+  const pieces = [];
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
-      if (inFinderZone(c, r) || rand() > 0.42) continue;
-      squares.push({ x: ORIGIN + c * CELL, y: ORIGIN + r * CELL, ...scatter() });
+      const on = !inFinderZone(c, r) && rand() <= 0.42;
+      const piece = on ? { c, r, ...scatter() } : null;
+      cells.push(piece);
+      if (piece) pieces.push(piece);
     }
   }
-  // Built from the centre out.
-  const mid = ORIGIN + (N * CELL) / 2;
-  squares.sort((a, b) => Math.hypot(a.x - mid, a.y - mid) - Math.hypot(b.x - mid, b.y - mid));
-  const finders = FINDERS.map(([c, r]) => ({ x: ORIGIN + c * CELL, y: ORIGIN + r * CELL, ...scatter() }));
-  return { squares, finders };
+  const finders = FINDERS.map(([pos, c, r]) => ({ pos, c: c + 3, r: r + 3, ...scatter() }));
+  // Built from the centre out: each piece waits 10ms more than the one before it.
+  const mid = (N - 1) / 2;
+  const all = [...finders, ...pieces].sort((a, b) => Math.hypot(a.c - mid, a.r - mid) - Math.hypot(b.c - mid, b.r - mid));
+  all.forEach((p, i) => {
+    p.order = i;
+  });
+  all[all.length - 1].last = true;
+  return { cells, finders, count: all.length };
 }
 
-const { squares: SQUARES, finders: FINDER_SPOTS } = buildPattern();
+const { cells: CELLS, finders: FINDER_PIECES, count: COUNT } = buildPattern();
 
 const FLY = {
   scattered: (p) => ({ x: p.dx, y: p.dy, rotate: p.r, opacity: 0, transition: { duration: 0 } }),
-  built: { x: 0, y: 0, rotate: 0, opacity: 1, transition: { type: "spring", visualDuration: 0.4, bounce: 0.25 } },
-};
-const GROUP = {
-  scattered: { transition: { duration: 0 } },
-  built: { transition: { delayChildren: stagger(0.01) } },
+  built: (p) => ({
+    x: 0,
+    y: 0,
+    rotate: 0,
+    opacity: 1,
+    transition: { type: "spring", visualDuration: 0.4, bounce: 0.25, delay: p.order * 0.01 },
+  }),
 };
 
 export default function QrBuild({ pill = "Order received", label = "Illustration of a QR code", off = false }) {
@@ -90,6 +99,7 @@ export default function QrBuild({ pill = "Order received", label = "Illustration
     }
   }, [phase]);
 
+  const built = (def) => def === "built" && setPhase((p) => (p === "build" ? "scan" : p));
   const variant = phase === "rest" ? undefined : phase === "scatter" ? "scattered" : "built";
   const cls = ["qb", phase !== "rest" && "qb-live", phase === "scan" && "qb-scan", phase === "done" && "qb-done"]
     .filter(Boolean)
@@ -104,27 +114,20 @@ export default function QrBuild({ pill = "Order received", label = "Illustration
           away.current = true;
         }}
       >
-        <svg viewBox="0 0 200 200" role="img" aria-label={label}>
-          <rect width="200" height="200" rx="14" fill="#fff" />
-          <m.g
-            className="qb-mods"
-            initial={false}
-            animate={variant}
-            variants={GROUP}
-            onAnimationComplete={(def) => def === "built" && setPhase((p) => (p === "build" ? "scan" : p))}
-          >
-            {FINDER_SPOTS.map((p) => (
-              <m.g key={`f${p.x}-${p.y}`} custom={p} variants={FLY}>
-                <rect x={p.x} y={p.y} width="56" height="56" rx="6" fill="#241711" />
-                <rect x={p.x + 8} y={p.y + 8} width="40" height="40" rx="3" fill="#fff" />
-                <rect x={p.x + 16} y={p.y + 16} width="24" height="24" rx="2" fill="#241711" />
-              </m.g>
+        <div className="qb-code" role="img" aria-label={label}>
+          <m.div className="qb-mods" initial={false} animate={variant}>
+            {FINDER_PIECES.map((p) => (
+              <m.span key={p.pos} className={`qb-finder qb-${p.pos}`} custom={p} variants={FLY} onAnimationComplete={p.last ? built : undefined} />
             ))}
-            {SQUARES.map((p) => (
-              <m.rect key={`${p.x}-${p.y}`} x={p.x} y={p.y} width="7" height="7" rx="1.2" fill="#241711" custom={p} variants={FLY} />
-            ))}
-          </m.g>
-        </svg>
+            {CELLS.map((p, i) =>
+              p ? (
+                <m.span key={i} className="qb-sq" custom={p} variants={FLY} onAnimationComplete={p.last ? built : undefined} />
+              ) : (
+                <span key={i} />
+              )
+            )}
+          </m.div>
+        </div>
         <div className="cq-scanline" aria-hidden="true" onAnimationEnd={() => setPhase((p) => (p === "scan" ? "done" : p))} />
         <i className="cq-brk cq-tl" aria-hidden="true" />
         <i className="cq-brk cq-tr" aria-hidden="true" />
@@ -143,4 +146,4 @@ export default function QrBuild({ pill = "Order received", label = "Illustration
   );
 }
 
-export const QR_SQUARE_COUNT = SQUARES.length + FINDER_SPOTS.length;
+export const QR_PIECE_COUNT = COUNT;
