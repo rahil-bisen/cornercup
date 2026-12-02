@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const workDir = path.join(here, ".tmp-cornerqr-home");
 const bundlePath = path.join(workDir, "home.bundle.mjs");
+const infoBundlePath = path.join(workDir, "info.bundle.mjs");
 
 const { JSDOM } = await import("jsdom");
 const dom = new JSDOM("<!doctype html><html><head><title>start</title></head><body></body></html>", { url: "http://localhost/" });
@@ -20,21 +21,45 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const { build } = await import("esbuild");
 await mkdir(workDir, { recursive: true });
-await build({
-  entryPoints: [path.join(root, "src/pages/Home.jsx")],
-  outfile: bundlePath,
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  jsx: "automatic",
-  external: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react-router-dom"],
-  logLevel: "silent",
-});
+const bundle = (entry, outfile) =>
+  build({
+    entryPoints: [path.join(root, entry)],
+    outfile,
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    jsx: "automatic",
+    external: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react-router-dom"],
+    logLevel: "silent",
+  });
+await bundle("src/pages/Home.jsx", bundlePath);
+await bundle("src/pages/Info.jsx", infoBundlePath);
 
 const React = (await import("react")).default;
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
+const { MemoryRouter } = await import("react-router-dom");
 const { default: Home } = await import(pathToFileURL(bundlePath).href);
+const { InfoPage, ContactPage } = await import(pathToFileURL(infoBundlePath).href);
+
+// The pages use router links (the footer, "Contact us"), so they render inside a router as in the app.
+async function render(element) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const rootNode = createRoot(container);
+  await act(async () => rootNode.render(React.createElement(MemoryRouter, null, element)));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  return {
+    container,
+    hrefs: () => [...container.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+    unmount: async () => {
+      await act(async () => rootNode.unmount());
+      container.remove();
+    },
+  };
+}
 
 test.after(async () => {
   await rm(workDir, { recursive: true, force: true });
@@ -46,13 +71,8 @@ test("the CornerQR homepage renders, looks nothing up and links to the demo menu
     calls.push(String(url));
     return { ok: true, status: 200, text: async () => "{}" };
   };
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const rootNode = createRoot(container);
-  await act(async () => rootNode.render(React.createElement(Home)));
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
+  const page = await render(React.createElement(Home));
+  const { container } = page;
   try {
     assert.match(container.textContent, /CornerQR/);
     assert.equal(document.title, "CornerQR — QR ordering for cafés");
@@ -60,8 +80,43 @@ test("the CornerQR homepage renders, looks nothing up and links to the demo menu
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     assert.ok(hrefs.includes("/c/counter-cafe/menu"), "the demo menu link is there");
     assert.ok(!hrefs.some((h) => /operator/.test(h || "")), "no public link to the operator console");
+    for (const link of ["/about", "/contact", "/terms", "/privacy", "/refund-policy"]) {
+      assert.ok(hrefs.includes(link), `the footer links to ${link}`);
+    }
   } finally {
-    await act(async () => rootNode.unmount());
-    container.remove();
+    await page.unmount();
+  }
+});
+
+test("each company page renders its own title and the shared footer", async () => {
+  const titles = {
+    about: "About us",
+    terms: "Terms & conditions",
+    privacy: "Privacy policy",
+    "refund-policy": "Refund & cancellation policy",
+  };
+  for (const [name, title] of Object.entries(titles)) {
+    const page = await render(React.createElement(InfoPage, { page: name }));
+    try {
+      assert.equal(page.container.querySelector("h1").textContent, title, name);
+      assert.equal(document.title, `${title} · CornerQR`, name);
+      assert.ok(page.hrefs().includes("/"), `${name} links back home`);
+      assert.ok(page.hrefs().includes("/contact"), `${name} has the footer`);
+    } finally {
+      await page.unmount();
+    }
+  }
+});
+
+test("the contact page shows how to reach CornerQR", async () => {
+  const page = await render(React.createElement(ContactPage));
+  try {
+    assert.equal(page.container.querySelector("h1").textContent, "Contact us");
+    const hrefs = page.hrefs();
+    assert.ok(hrefs.some((h) => h.startsWith("mailto:")), "an email link");
+    assert.ok(hrefs.some((h) => h.startsWith("tel:+91")), "a phone link");
+    assert.ok(hrefs.some((h) => h.startsWith("https://wa.me/")), "a WhatsApp link");
+  } finally {
+    await page.unmount();
   }
 });

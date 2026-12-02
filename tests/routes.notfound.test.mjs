@@ -10,6 +10,12 @@ test("every route the app has is an app path, in table and counter cafés alike"
   for (const path of [
     "/",
     "/operator",
+    "/about",
+    "/contact",
+    "/terms",
+    "/privacy",
+    "/refund-policy",
+    "/refund-policy/",
     "/c/chai-kona",
     "/c/chai-kona/",
     "/c/chai-kona/menu",
@@ -33,6 +39,9 @@ test("anything else is not an app path", () => {
   for (const path of [
     "/wp-login.php",
     "/admin",
+    "/aboutx",
+    "/refund",
+    "/contact/us",
     "/c",
     "/c/",
     "/c/Chai Kona",

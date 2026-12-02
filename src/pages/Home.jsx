@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import "./home.css";
+import CqFooter from "./CqFooter.jsx";
+import { COMPANY } from "./company.js";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
 const DEMO_MENU_PATH = "/c/counter-cafe/menu"; // the live demo café guests can try
-const WHATSAPP_NUMBER = ""; // digits only with country code, e.g. "919812345678"
-const MONTHLY_PRICE = ""; // e.g. "₹999"; empty shows "Ask us"
+const WHATSAPP_NUMBER = COMPANY.whatsapp;
+const MONTHLY_PRICE = COMPANY.price;
 const TEAM_STORY = ""; // one or two sentences; empty shows a short generic line
 
 const WORDS = ["Sip.", "Snack.", "Smile."];
@@ -26,6 +29,7 @@ const FAQS = [
   ["How do I get paid?", "Online payments go through Razorpay, and Razorpay settles the money to your bank account. Guests can also choose to pay at the counter."],
   ["Does it work for counter pickup as well as tables?", "Yes. Choose table service with a QR code per table, or counter pickup with one QR code and a pickup number that resets daily."],
   ["Can I run more than one café?", "Yes. Each café has its own menu, owner login and QR codes."],
+  ["What does CornerQR cost?", `${COMPANY.price} per café per month in Indian rupees, after a free first month. You can cancel at any time before the next renewal.`],
   ["Can I try it before paying?", "Yes. The first month is a free pilot, and we set up your menu for you."],
 ];
 
@@ -146,7 +150,7 @@ export default function Home() {
               <a href="#how">How it works</a>
               <a href="#who">Who we are</a>
               <a href="#pricing">Pricing</a>
-              <a href="#contact" className="cq-btn cq-btn-light cq-btn-sm">Contact us</a>
+              <Link to="/contact" className="cq-btn cq-btn-light cq-btn-sm">Contact us</Link>
             </div>
           </nav>
 
@@ -325,6 +329,7 @@ export default function Home() {
       <section id="pricing" className="cq-wrap cq-sec">
         <p className="cq-eyebrow cq-accent">Pricing</p>
         <h2 className="cq-h cq-h2 cq-rv">Start free, pay when it works for you</h2>
+        <p className="cq-sub">CornerQR charges cafés a flat monthly subscription for the software. Prices are in Indian rupees.</p>
         <div className="cq-plans">
           <div className="cq-plan cq-dark">
             <p className="cq-eyebrow cq-amber">Free pilot</p>
@@ -336,8 +341,8 @@ export default function Home() {
           <div className="cq-plan">
             <p className="cq-eyebrow cq-accent">Monthly plan</p>
             <p className="cq-h cq-price">{MONTHLY_PRICE || "Ask us"}</p>
-            <p className="cq-mute3">per café, per month</p>
-            <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by message</li><li>Payment gateway charges are billed by Razorpay</li></ul>
+            <p className="cq-mute3">per café, per month, after the free first month. Cancel any time.</p>
+            <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by email, phone and WhatsApp</li><li>Payment gateway charges are billed by Razorpay</li></ul>
             <a href="#contact" className="cq-btn cq-btn-dark">Ask about this plan</a>
           </div>
         </div>
@@ -360,6 +365,9 @@ export default function Home() {
         <div className="cq-contact">
           <h2 className="cq-h cq-bigh cq-rv">Want this at your café?</h2>
           <p>Message us and we will have your demo menu ready to scan within a day.</p>
+          <p className="cq-contactline">
+            <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> · <a href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a>
+          </p>
           <div className="cq-cta cq-center">
             <a href={DEMO_MENU_PATH} className="cq-btn cq-btn-light">Try the demo menu</a>
             {contactLink && <a href={contactLink} className="cq-btn cq-btn-outline" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>}
@@ -367,12 +375,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="cq-foot">
-        <div className="cq-wrap cq-footin">
-          <span className="cq-h">CornerQR</span>
-          <span>© {new Date().getFullYear()} CornerQR · cornerqr.in</span>
-        </div>
-      </footer>
+      <CqFooter />
     </div>
   );
 }

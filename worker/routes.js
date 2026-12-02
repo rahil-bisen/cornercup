@@ -10,6 +10,8 @@ const LEGAL_PAGES = ["about", "contact", "pricing", "terms", "privacy", "refund"
 
 const APP_PATHS = [
   /^\/$/,
+  // CornerQR's own pages, linked from the homepage footer (src/pages/Info.jsx).
+  /^\/(about|contact|terms|privacy|refund-policy)\/?$/,
   /^\/operator\/?$/,
   new RegExp(`^/c/${SLUG}/?$`),
   new RegExp(`^/c/${SLUG}/menu/?$`),
