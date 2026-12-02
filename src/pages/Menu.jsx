@@ -19,6 +19,7 @@ import {
   openCheckout,
   readCheckout,
 } from "../lib/checkout.js";
+import { flyToCart } from "../lib/flyToCart.js";
 
 export default function Menu() {
   const { tableId: routeTable } = useParams();
@@ -695,7 +696,10 @@ export default function Menu() {
                                   type="button"
                                   whileTap={PRESS}
                                   transition={SNAPPY}
-                                  onClick={() => addOne(item.id)}
+                                  onClick={(e) => {
+                                    addOne(item.id);
+                                    flyToCart(e.currentTarget);
+                                  }}
                                   aria-label={`Add one ${item.name}`}
                                 >
                                   +
@@ -707,7 +711,10 @@ export default function Menu() {
                                 className="add-btn"
                                 whileTap={PRESS}
                                 transition={SNAPPY}
-                                onClick={() => addOne(item.id)}
+                                onClick={(e) => {
+                                  addOne(item.id);
+                                  flyToCart(e.currentTarget);
+                                }}
                                 aria-label={`Add ${item.name} to your order`}
                               >
                                 +
