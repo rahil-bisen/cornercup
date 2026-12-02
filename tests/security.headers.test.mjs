@@ -46,9 +46,9 @@ function assertSecurityHeaders(headers, where) {
   assert.ok(csp.includes("base-uri 'self'"), "base tag cannot be retargeted");
   assert.ok(csp.includes("form-action 'self'"), "forms cannot post off-origin");
   assert.equal(csp.includes("unsafe-inline"), false, "no inline script/style allowance");
-  // Razorpay Checkout opens its window as a frame from api.razorpay.com; blocking it shows a blank page.
-  assert.match(csp, /frame-src [^;]*https:\/\/api\.razorpay\.com/, "Razorpay's checkout frame is allowed");
-  assert.match(csp, /connect-src [^;]*https:\/\/lumberjack\.razorpay\.com/, "Razorpay's SDK can report");
+  // Cashfree is the default gateway: its SDK script loads, and Razorpay's hosts are gone.
+  assert.match(csp, /script-src [^;]*https:\/\/sdk\.cashfree\.com/, "Cashfree's SDK loads");
+  assert.equal(csp.includes("razorpay"), false, "no Razorpay hosts while Cashfree is the gateway");
   assert.match(csp, /script-src [^;]*https:\/\/static\.cloudflareinsights\.com/, "Cloudflare Web Analytics loads");
   assert.match(csp, /connect-src [^;]*https:\/\/cloudflareinsights\.com/, "Cloudflare Web Analytics reports");
   assert.equal(csp.includes("unsafe-eval"), false, "no eval allowance");
@@ -92,4 +92,10 @@ test("F-04: the live Worker sends the headers on /api/health", { skip }, async (
   const response = await fetch(`${HARNESS}/api/health`);
   assertSecurityHeaders(response.headers, "/api/health");
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("CSP: a Razorpay rollback swaps in only Razorpay's hosts", () => {
+  const csp = withSecurityHeaders(new Response("x"), "razorpay").headers.get("content-security-policy");
+  assert.match(csp, /frame-src [^;]*https:\/\/api\.razorpay\.com/);
+  assert.equal(csp.includes("cashfree"), false);
 });

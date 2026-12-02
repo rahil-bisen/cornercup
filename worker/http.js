@@ -4,11 +4,13 @@
 // CSP notes:
 // - 'self' is the only script/style/font/img/connect origin by default.
 // - Fonts are self-hosted under /fonts (WOFF2); no third-party font origins are allowed.
-// - Razorpay Checkout is loaded dynamically only when online payments are configured:
-//   script-src + frame-src + connect-src allow https://checkout.razorpay.com (and the
-//   Razorpay API for client calls made by its SDK). The checkout window itself is a frame served
-//   from https://api.razorpay.com, and the SDK reports to https://lumberjack.razorpay.com: without
-//   those two, Pay opens a blank, blocked frame (seen on staging, 2026-11-29).
+// - The payment gateway's hosts follow PAYMENT_PROVIDER (worker/index.js passes it in):
+//   - cashfree (default): the SDK script from https://sdk.cashfree.com, which talks to and frames
+//     Cashfree's sandbox and production API hosts (the UPI QR and checkout are Cashfree frames).
+//   - razorpay (rollback): https://checkout.razorpay.com for the script, its checkout window is a frame
+//     from https://api.razorpay.com, and the SDK reports to https://lumberjack.razorpay.com: without
+//     those two, Pay opens a blank, blocked frame (seen on staging, 2026-11-29).
+//   Only the active gateway's hosts are allowed.
 // - Cloudflare Web Analytics: its beacon script comes from static.cloudflareinsights.com and
 //   reports to cloudflareinsights.com.
 // - QR codes are generated as data: image URLs, so img-src allows data:.
@@ -17,14 +19,33 @@
 // - No 'unsafe-inline' / 'unsafe-eval': the app has no inline scripts, no eval and no
 //   dangerouslySetInnerHTML. React applies no inline style attributes, so style-src
 //   does not need 'unsafe-inline'.
-const CSP = [
+const GATEWAY_HOSTS = {
+  cashfree: {
+    script: "https://sdk.cashfree.com",
+    connect: "https://sdk.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com",
+    frame: "https://sdk.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com",
+  },
+  razorpay: {
+    script: "https://checkout.razorpay.com",
+    connect: "https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com",
+    frame: "https://checkout.razorpay.com https://api.razorpay.com",
+  },
+};
+
+export function gatewayName(env) {
+  return env && env.PAYMENT_PROVIDER === "razorpay" ? "razorpay" : "cashfree";
+}
+
+const cspFor = (gateway) => {
+  const hosts = GATEWAY_HOSTS[gateway] || GATEWAY_HOSTS.cashfree;
+  return [
   "default-src 'self'",
-  "script-src 'self' https://checkout.razorpay.com https://static.cloudflareinsights.com",
+  `script-src 'self' ${hosts.script} https://static.cloudflareinsights.com`,
   "style-src 'self'",
   "font-src 'self' data:",
   "img-src 'self' data:",
-  "connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com https://cloudflareinsights.com",
-  "frame-src https://checkout.razorpay.com https://api.razorpay.com",
+  `connect-src 'self' ${hosts.connect} https://cloudflareinsights.com`,
+  `frame-src ${hosts.frame}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -33,10 +54,11 @@ const CSP = [
   "worker-src 'self'",
   "manifest-src 'self'",
   "upgrade-insecure-requests",
-].join("; ");
+  ].join("; ");
+};
 
 const SECURITY_HEADERS = {
-  "content-security-policy": CSP,
+  "content-security-policy": cspFor("cashfree"),
   // Browsers only honour this over https; it is ignored by the plain-http local dev server, so it
   // does not change local behaviour. `preload` is deliberately absent: it is a one-way commitment.
   "strict-transport-security": "max-age=31536000; includeSubDomains",
@@ -61,11 +83,13 @@ export function json(data, status = 200, headers = {}) {
 
 // Wrap an arbitrary Response (e.g. a static asset from env.ASSETS.fetch) so the
 // security headers are present without changing its body, status or other headers.
-export function withSecurityHeaders(response) {
+// `gateway` picks the payment hosts in the CSP ("cashfree" unless told otherwise).
+export function withSecurityHeaders(response, gateway = "cashfree") {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     headers.set(name, value);
   }
+  headers.set("content-security-policy", cspFor(gateway));
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
