@@ -53,10 +53,11 @@
     "required": ["ADMIN_SECRET", "OPERATOR_PASSWORD", "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"]
   },
   // PAYMENT_PROVIDER: "cashfree" (default) or "razorpay" to roll back. CASHFREE_ENV: "sandbox" or
-  // "production"; it picks the API host and must match the keys. Keep "sandbox" until going live.
+  // "production"; it picks the API host and must match the keys. Live takes real money (production
+  // keys); staging stays on "sandbox" (wrangler.staging.jsonc).
   "vars": {
     "PAYMENT_PROVIDER": "cashfree",
-    "CASHFREE_ENV": "sandbox"
+    "CASHFREE_ENV": "production"
   },
   "env": {
     // `npm run dev` and `npm start` run `wrangler dev --env selfhost`. Declaring secrets makes
