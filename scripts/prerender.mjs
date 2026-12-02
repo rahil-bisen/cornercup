@@ -3,7 +3,8 @@
 // writes dist/home.html, which the Worker serves for "/" (worker/index.js). It is dist/index.html with
 //   - the rendered homepage inside <div id="root">, so crawlers and slow phones see the real page;
 //   - the homepage's own stylesheet linked and its script preloaded, so the static HTML is styled
-//     straight away instead of waiting for the lazy chunk.
+//     straight away instead of waiting for the lazy chunk;
+//   - public/intro-gate.js, which covers the page until the intro starts.
 // dist/index.html itself stays the empty shell every other page loads.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +27,8 @@ const collect = (key) => {
 collect("src/pages/Home.jsx");
 
 const head = [
+  // Blocking on purpose: it must run before the first paint.
+  `<script src="/intro-gate.js"></script>`,
   ...[...css].map((file) => `<link rel="stylesheet" crossorigin href="/${file}">`),
   `<link rel="modulepreload" crossorigin href="/${home.file}">`,
 ].join("\n    ");

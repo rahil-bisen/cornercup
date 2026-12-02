@@ -26,7 +26,7 @@ const APP_PATHS = [
 const STATIC_PATHS = [
   /^\/assets\/[A-Za-z0-9._-]+$/,
   /^\/fonts\/[A-Za-z0-9._-]+$/,
-  /^\/(favicon\.svg|favicon\.ico|apple-touch-icon\.png|og\.png|robots\.txt|sitemap\.xml|not-found\.css)$/,
+  /^\/(favicon\.svg|favicon\.ico|apple-touch-icon\.png|og\.png|robots\.txt|sitemap\.xml|not-found\.css|intro-gate\.js)$/,
 ];
 
 export function isAppPath(pathname) {

@@ -45,13 +45,14 @@ Anything CSS can do alone is plain CSS.
 | Sticky "How it works" story with a progress line | `HowItWorks` (`.cq-story*`) |
 | Price counts up | `CountUp` in homeMotion.jsx |
 | FAQ answer opens and closes (AnimatePresence height) | `FaqItem` |
-| Paper vs CornerQR ticks draw in (pathLength) | `TICK` variants in Home.jsx |
+| Paper vs CornerQR: a crumpled paper ball opens to fill the screen as you scroll | `<PaperUnfold>`, paperUnfold.js, paper-unfold.css |
+| Intro, once per session: a QR assembles, then shrinks into the nav logo | `<Intro>`, intro.js, intro.css, public/intro-gate.js |
 | Contact banner rises in | `Reveal` around the banner |
 | Navbar: compact with blur and shadow after 80 px; hides on scroll down, shows on scroll up | `NavBar` (`.cq-navbar`, `.cq-navbg`) |
 | Orange scroll-progress bar | `ScrollProgress` (`.cq-progress`) |
 | Rotating word in the headline | `RotatingWord` |
 | QR code builds itself, the beam scans once, "Order received" pops | `<QrBuild>` (below) |
-| Hand-drawn underline under one word in five headings | `<DrawUnderline>` (below) |
+| Hand-drawn underline under one word in four headings | `<DrawUnderline>` (below) |
 | A kitchen ticket prints as "How it works" scrolls | `<PrintedTicket>` (below) |
 | Demo: the order number flips in; a cup fills with the order; the Ready badge pulses twice | `<FlipNumber>`, `<CupFill>` (below), `.badge-pulse` |
 | Cursor trail, live demo (kept) | `useCursorTrail`, home.css |
