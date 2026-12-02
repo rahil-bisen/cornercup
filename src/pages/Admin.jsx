@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import QRCode from "qrcode";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
@@ -12,6 +12,7 @@ import DietMark from "../components/DietMark.jsx";
 import { placeholderInitial } from "../lib/menuImages.js";
 import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
+import { MotionButton } from "../components/MotionButton.jsx";
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -398,7 +399,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         ))}
       </nav>
 
-      <div className="admin-body">
+      <div className="admin-body tab-fade" key={activeTab}>
         {activeTab === "orders" && (
           <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
         )}
@@ -791,7 +792,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
 
       {error && <p className="alert" role="alert">{error}</p>}
 
-      <div className="board">
+      <div className="board tab-fade" key={view}>
         {columns.map((column) => {
           const items = open.filter((order) => order.status === column.key);
           return (
@@ -1015,6 +1016,14 @@ function SettingsTab({ call, onSaved }) {
     };
   }, [call]);
 
+  // The save button shows a check for a moment after a save.
+  const [justSaved, setJustSaved] = useState(false);
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = setTimeout(() => setJustSaved(false), 1500);
+    return () => clearTimeout(timer);
+  }, [justSaved]);
+
   const update = (key, value) => {
     setSaved(false);
     setForm((current) => ({ ...current, [key]: value }));
@@ -1045,6 +1054,7 @@ function SettingsTab({ call, onSaved }) {
       setForm({ ...payload.settings, password: "", currentPassword: "" });
       setSavedSettings(payload.settings);
       setSaved(true);
+      setJustSaved(true);
       if (onSaved) await onSaved();
     } catch (err) {
       setError(err.message);
@@ -1185,9 +1195,9 @@ function SettingsTab({ call, onSaved }) {
         {error && <p className="alert" role="alert">{error}</p>}
         {saved && <p className="muted small">Saved — the guest site picks this up straight away.</p>}
 
-        <button type="submit" className="btn primary" disabled={saving}>
+        <MotionButton type="submit" className="btn primary" arrow={false} status={saving ? "busy" : justSaved ? "done" : "idle"}>
           {saving ? "Saving…" : "Save café settings"}
-        </button>
+        </MotionButton>
       </form>
 
       <p className="muted small">
@@ -1729,9 +1739,9 @@ function MenuTab({ call, csrfToken }) {
           </span>
         </label>
         <div className="add-grid">
-          <button type="submit" className="btn primary" disabled={saving || editItem === null}>
+          <MotionButton type="submit" className="btn primary" arrow={false} status={saving ? "busy" : "idle"} disabled={editItem === null}>
             {saving ? "Saving…" : "Save changes"}
-          </button>
+          </MotionButton>
           <button type="button" className="btn ghost" onClick={cancelEdit} disabled={saving}>
             Cancel
           </button>
@@ -1814,9 +1824,9 @@ function MenuTab({ call, csrfToken }) {
               marked served at once.
             </span>
           </label>
-          <button type="submit" className="btn primary" disabled={saving}>
+          <MotionButton type="submit" className="btn primary" arrow={false} status={saving ? "busy" : "idle"}>
             {saving ? "Adding…" : "Add to menu"}
-          </button>
+          </MotionButton>
         </form>
       )}
     </section>
@@ -2417,6 +2427,40 @@ function salesTitle(period, value) {
 }
 
 // Owner sales for a day, month or year, from GET /api/admin/sales (paid orders only; unpaid shown apart).
+// The report's numbers count up from zero the first time they come into view (once per page load).
+// Reduced motion, or a browser without IntersectionObserver, shows the final number straight away.
+let reportCounted = false;
+function CountUp({ value, format = money }) {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reportCounted || !el || typeof IntersectionObserver === "undefined" || still) return;
+    setShown(0);
+    let frame = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      reportCounted = true;
+      const start = performance.now();
+      const tick = (now) => {
+        const t = Math.min(1, (now - start) / 900);
+        setShown(t < 1 ? Math.round(value * (1 - Math.pow(1 - t, 3))) : null);
+        if (t < 1) frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      setShown(null);
+    };
+  }, [value]);
+  return <span ref={ref}>{format(shown ?? value)}</span>;
+}
+
 function SalesTab({ call }) {
   const [period, setPeriod] = useState("day");
   // Empty until the first answer: the server picks "today" in the café's own time zone.
@@ -2523,32 +2567,32 @@ function SalesTab({ call }) {
         <div aria-busy={loading || undefined}>
           <p className="sales-total">
             <span className="muted small">{salesTitle(period, current.date)}</span>
-            <strong>{money(current.salesCents)}</strong>
+            <strong><CountUp value={current.salesCents} /></strong>
           </p>
 
           <div className="stat-strip">
             <div className="stat">
               <span>Orders</span>
-              <strong>{current.orders}</strong>
+              <strong><CountUp value={current.orders} format={String} /></strong>
               <em>paid</em>
             </div>
             <div className="stat">
               <span>Average bill</span>
-              <strong>{money(current.averageCents)}</strong>
+              <strong><CountUp value={current.averageCents} /></strong>
             </div>
             <div className="stat">
               <span>Online</span>
-              <strong>{money(current.onlineCents)}</strong>
+              <strong><CountUp value={current.onlineCents} /></strong>
               <em>Razorpay</em>
             </div>
             <div className="stat">
               <span>At the counter</span>
-              <strong>{money(current.counterCents)}</strong>
+              <strong><CountUp value={current.counterCents} /></strong>
               <em>marked by staff</em>
             </div>
             <div className={`stat${current.unpaidCents ? " warn" : ""}`}>
               <span>Still unpaid</span>
-              <strong>{money(current.unpaidCents)}</strong>
+              <strong><CountUp value={current.unpaidCents} /></strong>
               <em>
                 {current.unpaidOrders} {current.unpaidOrders === 1 ? "order" : "orders"}, not in sales
               </em>

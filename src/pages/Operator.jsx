@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
+import { MotionButton } from "../components/MotionButton.jsx";
 
 // The console behind OPERATOR_PASSWORD. It is the only screen that sees every tenant at once, so it
 // never trusts the café slug in the address bar: the server checks the operator session itself.
@@ -534,9 +535,9 @@ function OperatorShell({ onSignOut, onSignOutEverywhere, csrfToken, onCsrfToken 
               </label>
             </div>
 
-            <button type="submit" className="btn primary" disabled={saving}>
+            <MotionButton type="submit" className="btn primary" arrow={false} status={saving ? "busy" : "idle"}>
               {saving ? "Creating…" : "Create café"}
-            </button>
+            </MotionButton>
             <p className="muted small">
               New cafés start without menu items or tables. Add the café's real menu and, for table
               service, its actual table count before inviting guests.
