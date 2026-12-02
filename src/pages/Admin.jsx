@@ -310,6 +310,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
   // The list follows the saved service mode, so a mode change in Café setup updates it without a reload.
   const tabs = [
     ["orders", "Orders"],
+    ["sales", "Sales"],
     ["menu", "Menu"],
     counterService ? ["counter-qr", "Counter QR code"] : ["tables", "Tables & QR"],
     ["settings", "Café setup"],
@@ -401,6 +402,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         {activeTab === "orders" && (
           <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
         )}
+        {activeTab === "sales" && <SalesTab call={call} />}
         {activeTab === "menu" && <MenuTab call={call} csrfToken={csrfToken} />}
         {activeTab === "tables" && <TablesTab call={call} />}
         {activeTab === "counter-qr" && <CounterQrCard cafe={cafe} />}
@@ -2367,4 +2369,225 @@ function SecurityTab({ call, onSignOut }) {
 function joinWords(words) {
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+// ------------------------------------------------------------------------------------------- sales
+
+const SALES_PERIODS = [
+  ["day", "Day"],
+  ["month", "Month"],
+  ["year", "Year"],
+];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// The same day, month or year written for another period ("2026-12-02" → "2026-12" → "2026").
+function salesDateFor(from, to, value) {
+  if (!value) return "";
+  const full = from === "day" ? value : from === "month" ? `${value}-01` : `${value}-01-01`;
+  return to === "day" ? full : to === "month" ? full.slice(0, 7) : full.slice(0, 4);
+}
+
+// One period earlier (step -1) or later (+1).
+function shiftSalesDate(period, value, step) {
+  if (period === "day") {
+    const d = new Date(`${value}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + step);
+    return d.toISOString().slice(0, 10);
+  }
+  if (period === "month") {
+    const [y, m] = value.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
+  }
+  return String(Number(value) + step);
+}
+
+function salesBucketLabel(period, key) {
+  if (period === "day") return `${String(key).padStart(2, "0")}:00`;
+  if (period === "year") return MONTH_NAMES[key - 1];
+  return String(key);
+}
+
+function salesTitle(period, value) {
+  if (!value) return "";
+  if (period === "day") {
+    return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  }
+  if (period === "month") return `${MONTH_NAMES[Number(value.slice(5, 7)) - 1]} ${value.slice(0, 4)}`;
+  return value;
+}
+
+// Owner sales for a day, month or year, from GET /api/admin/sales (paid orders only; unpaid shown apart).
+function SalesTab({ call }) {
+  const [period, setPeriod] = useState("day");
+  // Empty until the first answer: the server picks "today" in the café's own time zone.
+  const [date, setDate] = useState("");
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const query = new URLSearchParams({ period, ...(date ? { date } : {}) });
+      const next = await call(`/api/admin/sales?${query}`);
+      setReport(next);
+    } catch (err) {
+      // A signed-out session is handled by call(); anything else is temporary, so offer a retry.
+      setError(err.message || "We couldn't load your sales.");
+    } finally {
+      setLoading(false);
+    }
+  }, [call, period, date]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const shown = date || (report && report.period === period ? report.date : "");
+  const choosePeriod = (next) => {
+    if (next === period) return;
+    setDate(salesDateFor(period, next, shown));
+    setPeriod(next);
+  };
+  const step = (by) => shown && setDate(shiftSalesDate(period, shown, by));
+  const pick = (value) => {
+    const ok = period === "day" ? /^\d{4}-\d{2}-\d{2}$/ : period === "month" ? /^\d{4}-\d{2}$/ : /^\d{4}$/;
+    if (ok.test(value)) setDate(value);
+  };
+
+  const slug = cafeSlug();
+  const csvHref =
+    slug && shown
+      ? `/api/cafes/${encodeURIComponent(slug)}/admin/sales.csv?${new URLSearchParams({ period, date: shown })}`
+      : null;
+  const current = report && report.period === period && (!date || report.date === date) ? report : null;
+  const max = current ? Math.max(1, ...current.series.map((b) => b.salesCents)) : 1;
+
+  return (
+    <section className="sales" aria-labelledby="sales-title">
+      <div className="board-head-row">
+        <h1 id="sales-title">Sales</h1>
+        <p className="muted small">Paid orders only, by your café&apos;s date. Unpaid orders are shown apart.</p>
+      </div>
+
+      <div className="sales-controls">
+        <div className="owner-tabs" role="group" aria-label="Report period">
+          {SALES_PERIODS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={period === key}
+              className={period === key ? "active" : ""}
+              onClick={() => choosePeriod(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="sales-nav">
+          <button type="button" className="btn ghost small-btn" onClick={() => step(-1)} disabled={!shown} aria-label={`Previous ${period}`}>
+            ←
+          </button>
+          <label className="sales-pick">
+            <span className="sr-only">{period === "day" ? "Date" : period === "month" ? "Month" : "Year"}</span>
+            {period === "year" ? (
+              <input type="number" min="2000" max="2100" value={shown} onChange={(e) => pick(e.target.value)} />
+            ) : (
+              <input type={period === "day" ? "date" : "month"} value={shown} onChange={(e) => pick(e.target.value)} />
+            )}
+          </label>
+          <button type="button" className="btn ghost small-btn" onClick={() => step(1)} disabled={!shown} aria-label={`Next ${period}`}>
+            →
+          </button>
+        </div>
+        {csvHref && (
+          <a className="btn ghost small-btn" href={csvHref} download>
+            Download CSV
+          </a>
+        )}
+      </div>
+
+      {error ? (
+        <div className="alert" role="alert">
+          <p>{error}</p>
+          <button type="button" className="btn ghost small-btn" onClick={load}>
+            Retry
+          </button>
+        </div>
+      ) : !current ? (
+        <p className="muted" aria-busy="true">
+          Loading sales…
+        </p>
+      ) : (
+        <div aria-busy={loading || undefined}>
+          <p className="sales-total">
+            <span className="muted small">{salesTitle(period, current.date)}</span>
+            <strong>{money(current.salesCents)}</strong>
+          </p>
+
+          <div className="stat-strip">
+            <div className="stat">
+              <span>Orders</span>
+              <strong>{current.orders}</strong>
+              <em>paid</em>
+            </div>
+            <div className="stat">
+              <span>Average bill</span>
+              <strong>{money(current.averageCents)}</strong>
+            </div>
+            <div className="stat">
+              <span>Online</span>
+              <strong>{money(current.onlineCents)}</strong>
+              <em>Razorpay</em>
+            </div>
+            <div className="stat">
+              <span>At the counter</span>
+              <strong>{money(current.counterCents)}</strong>
+              <em>marked by staff</em>
+            </div>
+            <div className={`stat${current.unpaidCents ? " warn" : ""}`}>
+              <span>Still unpaid</span>
+              <strong>{money(current.unpaidCents)}</strong>
+              <em>
+                {current.unpaidOrders} {current.unpaidOrders === 1 ? "order" : "orders"}, not in sales
+              </em>
+            </div>
+          </div>
+
+          {current.orders === 0 ? (
+            <p className="muted sales-empty">No sales in this period yet.</p>
+          ) : (
+            <>
+              <h2 className="sales-h2">{period === "day" ? "By hour" : period === "month" ? "By day" : "By month"}</h2>
+              <ol className={`sales-chart sales-chart-${period}`} aria-label="Sales by period">
+                {current.series.map((b) => (
+                  <li key={b.key} title={`${salesBucketLabel(period, b.key)}: ${money(b.salesCents)}`}>
+                    <span className="sales-bar" style={{ height: `${Math.round((b.salesCents / max) * 100)}%` }} aria-hidden="true" />
+                    <span className="sales-bar-label" aria-hidden="true">
+                      {salesBucketLabel(period, b.key)}
+                    </span>
+                    <span className="sr-only">
+                      {salesBucketLabel(period, b.key)}: {money(b.salesCents)}, {b.orders} {b.orders === 1 ? "order" : "orders"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              <h2 className="sales-h2">Top sellers</h2>
+              <ol className="sales-top">
+                {current.topItems.map((item) => (
+                  <li key={item.name}>
+                    <span>{item.name}</span>
+                    <span className="muted small">× {item.qty}</span>
+                    <strong>{money(item.revenueCents)}</strong>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
