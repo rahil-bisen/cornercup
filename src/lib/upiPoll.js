@@ -5,6 +5,9 @@ export const UPI_POLL_LIMIT_MS = 3 * 60 * 1000;
 // Back on the order page after an attempt (UPI app, reload, return_url): how long to confirm before
 // offering anything else.
 export const UPI_CONFIRM_LIMIT_MS = 60 * 1000;
+// Right after the guest comes back from the UPI app the answer is usually seconds away: ask every
+// second for the first 10 s, then every 3 s.
+export const upiFastSchedule = (elapsedMs) => (elapsedMs < 10 * 1000 ? 1000 : UPI_POLL_MS);
 
 // A 10-digit Indian mobile number; +91, 91 or a leading 0 are dropped. The server checks it again.
 export function cleanMobile(value) {
@@ -50,7 +53,7 @@ export function classifyPayment(result, ignoreId = null) {
   return "pending";
 }
 
-// Calls check() now and then every intervalMs until it says paid or failed, or limitMs has passed
+// Calls check() now and then every intervalMs (a number, or a function of the elapsed ms) until it says paid or failed, or limitMs has passed
 // ("timeout"). onState gets every outcome. Returns stop(). Timers and clock are injectable for tests.
 export function pollPayment({
   check,
@@ -81,7 +84,7 @@ export function pollPayment({
     }
     if (outcome !== "pending") stopped = true;
     onState(outcome, result);
-    if (!stopped) timer = setTimer(tick, intervalMs);
+    if (!stopped) timer = setTimer(tick, typeof intervalMs === "function" ? intervalMs(now() - start) : intervalMs);
   };
   tick();
   return () => {

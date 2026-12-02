@@ -421,3 +421,80 @@ test("Cashfree: a checkout opened but never paid offers Pay again (same Cashfree
     await page.unmount();
   }
 });
+
+test("Cashfree on Android: one tap opens the UPI app chooser (upiApp intent), a double tap creates once, and coming back checks at once", async () => {
+  const UNPAID = { ...CF_ORDER, paymentStarted: false };
+  const made = [];
+  const paid = [];
+  window.Cashfree = () => ({
+    create(kind, opts) {
+      const handlers = {};
+      const component = {
+        kind,
+        opts,
+        on: (name, fn) => (handlers[name] = fn),
+        mount: () => setTimeout(() => handlers.ready && handlers.ready(), 0),
+        destroy() {},
+      };
+      made.push(component);
+      return component;
+    },
+    pay(args) {
+      paid.push(args);
+      return new Promise(() => {}); // still in the UPI app
+    },
+    checkout() {
+      throw new Error("the checkout should not open on Android");
+    },
+  });
+  const realMatch = window.matchMedia;
+  window.matchMedia = (q) => ({ matches: q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} });
+  const uaDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile" }, configurable: true });
+  localStorage.setItem("cq_phone", "9876543210");
+  let creates = 0;
+  const page = await mount(`http://localhost/c/cf-cafe/order/ABC123#t=${TOKEN}`, (url) => {
+    if (url.includes("/config")) return reply(CF_CONFIG);
+    if (url.includes("/payment/cashfree/verify")) return reply({ ok: true, paymentStatus: "unpaid", state: "PENDING" });
+    if (url.endsWith("/payment/cashfree")) {
+      creates += 1;
+      return reply({ payment: { provider: "cashfree", mode: "sandbox", paymentSessionId: "session_1", amount: 5000, currency: "INR", fresh: true } });
+    }
+    return reply({ order: UNPAID });
+  });
+  try {
+    await settle();
+    assert.equal(page.calls.filter((c) => c.url.includes("/verify")).length, 0, "a never-started payment shows Pay at once, no confirm round trip");
+    const pay = [...page.container.querySelectorAll("button")].find((b) => /^Pay ₹50\.00 with UPI/.test(b.textContent.trim()));
+    assert.ok(pay, "one big Pay with UPI button, using the saved number");
+    await act(async () => {
+      pay.click();
+      pay.click();
+    });
+    await settle();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await settle();
+    assert.equal(creates, 1, "a double tap makes one payment request");
+    assert.equal(made.length, 1);
+    assert.equal(made[0].kind, "upiApp");
+    assert.equal(made[0].opts.values.upiApp, "default");
+    assert.equal(paid.length, 1);
+    assert.equal(paid[0].paymentSessionId, "session_1");
+    assert.equal(paid[0].paymentMethod, made[0]);
+    assert.match(page.text(), /Waiting for your UPI app/);
+    const before = page.calls.filter((c) => c.url.includes("/verify")).length;
+    await act(async () => {
+      window.document.dispatchEvent(new window.Event("visibilitychange"));
+    });
+    await settle();
+    assert.ok(page.calls.filter((c) => c.url.includes("/verify")).length > before, "back in the tab: checked straight away");
+  } finally {
+    delete window.Cashfree;
+    window.matchMedia = realMatch;
+    if (uaDesc) Object.defineProperty(globalThis, "navigator", uaDesc);
+    localStorage.removeItem("cq_phone");
+    await page.unmount();
+  }
+});

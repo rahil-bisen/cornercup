@@ -452,3 +452,52 @@ test("two Pay taps at the same moment create one Cashfree order", { skip }, asyn
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("a Cashfree 5xx on create is retried once with the same order id, and the new session is marked fresh", { skip }, async () => {
+  const ctx = await placed();
+  try {
+    const res = await createAgain(ctx, { sequence: [{ status: 503, body: {} }, { body: cashfreeOrder(ctx, { payment_session_id: "session_retry" }) }] });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.gateway.map((c) => c.method), ["POST", "POST"]);
+    assert.deepEqual(res.gateway.map((c) => JSON.parse(c.body).order_id), [ctx.order.id, ctx.order.id], "same order id both times");
+    assert.equal(res.body.payment.paymentSessionId, "session_retry");
+    assert.equal(res.body.payment.fresh, true);
+    // The claim was released (after the answer): the next tap reuses the order without a new create.
+    const again = await createAgain(ctx, { response: cashfreeOrder(ctx) });
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.gateway.map((c) => c.method), ["GET"]);
+    assert.equal(again.body.payment.fresh, false);
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("a retry that finds the first create did land reuses that Cashfree order", { skip }, async () => {
+  const ctx = await placed();
+  try {
+    const res = await createAgain(ctx, {
+      sequence: [{ status: 502, body: {} }, { status: 409, body: { code: "order_already_exists" } }, { body: cashfreeOrder(ctx) }],
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.gateway.map((c) => c.method), ["POST", "POST", "GET"], "never a second Cashfree order");
+    assert.equal(res.body.payment.paymentSessionId, "session_reused");
+    assert.equal((await row(ctx)).payment_ref, ctx.order.id);
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("a create that fails twice gives a clear error and leaves the order payable", { skip }, async () => {
+  const ctx = await placed();
+  try {
+    const res = await createAgain(ctx, { sequence: [{ status: 500, body: {} }, { status: 500, body: {} }] });
+    assert.equal(res.status, 502);
+    assert.match(res.body.error, /try again/i);
+    assert.equal(res.gateway.length, 2, "one retry, no more");
+    assert.equal((await row(ctx)).payment_ref, null);
+    const next = await createAgain(ctx, { response: cashfreeOrder(ctx) });
+    assert.equal(next.status, 200, "the claim was released for the next tap");
+  } finally {
+    await clean(ctx);
+  }
+});

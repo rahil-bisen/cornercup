@@ -446,7 +446,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
       return verifyRazorpayPayment(request, env, cafe, path[1], ctx);
     }
     if (method === "POST" && path.length === 4 && path[2] === "payment" && path[3] === "cashfree") {
-      return createCashfreePayment(request, env, cafe, path[1], url);
+      return createCashfreePayment(request, env, cafe, path[1], url, ctx);
     }
     if (method === "POST" && path.length === 5 && path[2] === "payment" && path[3] === "cashfree" && path[4] === "verify") {
       return verifyCashfreePayment(request, env, cafe, path[1], ctx);
@@ -1209,7 +1209,7 @@ function inProgressResponse() {
 // The shape getOrder() returns, so a replay and a first response look identical to the browser.
 async function orderPayload(env, cafe, orderId) {
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
+    "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.payment_ref IS NOT NULL AS payment_started, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(orderId, cafe.id)
@@ -1236,6 +1236,7 @@ async function orderPayload(env, cafe, orderId) {
     totalCents: order.total_cents,
     paymentMethod: order.payment_method || "counter",
     paymentStatus: order.payment_status || "unpaid",
+    paymentStarted: Boolean(order.payment_started),
     autoAdvanced: Boolean(order.auto_advanced),
     createdAt: order.created_at,
     items: (items || []).map((item) => ({
@@ -1675,7 +1676,7 @@ async function getOrder(request, env, cafe, id) {
 
   // The guest sees the café-facing table number, not the internal row id.
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
+    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.payment_method, o.payment_status, o.payment_ref IS NOT NULL AS payment_started, o.paid_at, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(id, cafe.id)
@@ -1703,6 +1704,9 @@ async function getOrder(request, env, cafe, id) {
       totalCents: order.total_cents,
       paymentMethod: order.payment_method || "counter",
       paymentStatus: order.payment_status || "unpaid",
+      // Whether an online payment was ever started (true/false only, never the reference itself), so
+      // the page only waits to confirm when there is something to confirm.
+      paymentStarted: Boolean(order.payment_started),
       paidAt: order.paid_at,
       autoAdvanced: Boolean(order.auto_advanced),
       createdAt: order.created_at,
@@ -2288,11 +2292,15 @@ async function razorpayWebhook(request, env, cafe, ctx) {
 // payment_ref with payment_method 'cashfree' while it waits; once paid, payment_method records how it
 // was paid ("upi"). The browser is never trusted: every confirmation comes from Cashfree's API.
 
+// The create call gets 10 s (then one retry) instead of the usual 15 s: the guest is watching a spinner.
+const CASHFREE_CREATE_TIMEOUT_MS = 10 * 1000;
 const CASHFREE_ORDER_COLUMNS = "id, table_id, table_label, status, total_cents, payment_status, payment_method, payment_ref";
 
-function cashfreePaymentPayload(env, order, sessionId) {
+// `fresh`: Cashfree created this order just now, so it has no earlier attempts for the browser to look up.
+function cashfreePaymentPayload(env, order, sessionId, fresh = false) {
   return {
     payment: {
+      fresh,
       provider: "cashfree",
       mode: cashfreeTestMode(env) ? "sandbox" : "production",
       paymentSessionId: sessionId,
@@ -2331,12 +2339,19 @@ async function existingCashfreeSession(env, cafe, order) {
 // Creates (or reuses) the Cashfree order for a ticket and hands the browser its payment_session_id.
 // The guest must present the tracking token, the same per-order budget and per-order claim as Razorpay
 // apply, and the amount is the stored total: nothing in the request body can change what is charged.
-async function createCashfreePayment(request, env, cafe, id, url) {
+async function createCashfreePayment(request, env, cafe, id, url, ctx) {
   if (paymentProvider(env) !== "cashfree") return json({ error: "Online payments aren't switched on yet." }, 503);
 
-  const authorised = await authorisedOrder(env, cafe, id, readTrackToken(request));
+  const readOrder = () =>
+    env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`).bind(id, cafe.id).first();
+  // Independent reads at once. The order row is only looked at once the token has been checked.
+  const [authorised, first, parsed] = await Promise.all([
+    authorisedOrder(env, cafe, id, readTrackToken(request)),
+    readOrder(),
+    readJson(request, BODY_LIMITS.payment),
+  ]);
   if (!authorised) return json({ error: "We couldn't find that order." }, 404);
-  const body = (await readJson(request, BODY_LIMITS.payment)) || {};
+  const body = parsed || {};
 
   try {
     const attempt = await touchRateLimit(env, `pay:cashfree:${cafe.id}:${authorised.id}`, RAZORPAY_CREATE_MAX, RAZORPAY_CREATE_WINDOW_MS, RAZORPAY_CREATE_MAX + 1);
@@ -2348,8 +2363,6 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     return json({ error: "We couldn't start that payment. Please try again." }, 503);
   }
 
-  const readOrder = () =>
-    env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`).bind(id, cafe.id).first();
   const unpayable = (order) => {
     if (!order) return json({ error: "We couldn't find that order." }, 404);
     if (order.payment_status === "confirmed") return alreadyPaid();
@@ -2358,7 +2371,6 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     return null;
   };
 
-  const first = await readOrder();
   const early = unpayable(first);
   if (early) return early;
 
@@ -2383,6 +2395,7 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     });
   }, PAYMENT_CLAIM_RENEW_MS);
 
+  let releaseLater = false;
   try {
     const current = await readOrder();
     const late = unpayable(current);
@@ -2390,10 +2403,16 @@ async function createCashfreePayment(request, env, cafe, id, url) {
 
     // Webhook and return addresses on the site that served this request (https://cornerqr.in on live).
     const origin = url.protocol === "https:" ? url.origin : "https://cornerqr.in";
-    const created = await cashfreeApi(env, "/orders", {
-      method: "POST",
-      body: cashfreeOrderBody({ order: current, slug: cafe.slug, phone, origin }),
-    });
+    const create = () =>
+      cashfreeApi(env, "/orders", {
+        method: "POST",
+        body: cashfreeOrderBody({ order: current, slug: cafe.slug, phone, origin }),
+        timeoutMs: CASHFREE_CREATE_TIMEOUT_MS,
+      });
+    let created = await create();
+    // One retry on a timeout or a Cashfree 5xx. Same order id, so if the first one did land, this
+    // answers 409 and the existing order is used below: never a second Cashfree order.
+    if (!created.ok && created.status >= 500) created = await create();
     let sessionId = created.ok && created.data ? created.data.payment_session_id : null;
     if (!created.ok && created.status === 409) {
       // Cashfree already has this order id (an earlier attempt whose reply was lost): use that one.
@@ -2413,10 +2432,14 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     if (!(await persistCashfreeRef(env, cafe, current.id, claimKey, claimOwner))) {
       return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
     }
-    return json(cashfreePaymentPayload(env, current, sessionId), 200);
+    // payment_ref is written, so any later request reuses this session without needing the claim:
+    // releasing it can happen after the answer has gone out.
+    releaseLater = Boolean(ctx && typeof ctx.waitUntil === "function");
+    return json(cashfreePaymentPayload(env, current, sessionId, true), 200);
   } finally {
     clearInterval(renewal);
-    await releasePaymentClaim(env, claimKey, claimOwner);
+    if (releaseLater) ctx.waitUntil(releasePaymentClaim(env, claimKey, claimOwner));
+    else await releasePaymentClaim(env, claimKey, claimOwner);
   }
 }
 
