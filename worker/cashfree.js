@@ -58,7 +58,8 @@ export function cashfreeOrderBody({ order, slug, phone, origin }) {
       customer_phone: phone,
     },
     order_meta: {
-      // No tracking token here: it would reach Cashfree. The order page finds it in this browser instead.
+      // No tracking token here: it would reach Cashfree. Checkout opens as a modal or in-page QR, so the
+      // guest normally never leaves the order page; after a redirect they reopen it from their order link.
       return_url: `${origin}/c/${slug}/order/${order.id}`,
       notify_url: `${origin}/api/cafes/${slug}/cashfree/webhook`,
       payment_methods: "upi",

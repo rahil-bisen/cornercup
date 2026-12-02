@@ -106,14 +106,8 @@ export default function OrderStatus() {
   // rather than polling an endpoint that would only ever answer 404.
   const trackToken = useMemo(() => {
     const params = new URLSearchParams(location.hash.replace(/^#/, ""));
-    if (params.get("t")) return params.get("t");
-    // Back from a Cashfree redirect: its return address carries no token, so the pay step left it here.
-    try {
-      return (typeof sessionStorage !== "undefined" && sessionStorage.getItem(`cq-track:${orderId}`)) || "";
-    } catch {
-      return "";
-    }
-  }, [location.hash, orderId]);
+    return params.get("t") || "";
+  }, [location.hash]);
 
   const fetchOrder = useCallback(async () => {
     if (!trackToken) throw new Error("This link is missing its tracking code. Scan the QR code again or ask our staff.");

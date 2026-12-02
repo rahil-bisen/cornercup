@@ -3,6 +3,12 @@
 export const UPI_POLL_MS = 3000;
 export const UPI_POLL_LIMIT_MS = 3 * 60 * 1000;
 
+// A 10-digit Indian mobile number; +91, 91 or a leading 0 are dropped. The server checks it again.
+export function cleanMobile(value) {
+  const digits = String(value || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
 const FAILED = ["FAILED", "USER_DROPPED", "CANCELLED", "VOID"];
 
 // One verify answer → "paid" | "failed" | "pending". `ignoreId` is an attempt that had already ended

@@ -8,16 +8,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { loadCashfree } from "../lib/loadCashfree.js";
 import { money } from "../lib/money.js";
-import { pollPayment } from "../lib/upiPoll.js";
+import { cleanMobile, pollPayment } from "../lib/upiPoll.js";
 import { MotionButton } from "./MotionButton.jsx";
 
 export const UPI_ONLY_NOTE = "Online payments are by UPI only.";
-
-// A 10-digit Indian mobile number; +91, 91 or a leading 0 are dropped.
-export function cleanMobile(value) {
-  const digits = String(value || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
-}
 
 export default function CashfreePay({ order, trackToken, onUpdated, onCounter, counterBusy }) {
   const [phone, setPhone] = useState("");
@@ -134,13 +128,6 @@ export default function CashfreePay({ order, trackToken, onUpdated, onCounter, c
         return;
       }
       baselineRef.current = before && before.paymentId ? before.paymentId : null;
-      // If Cashfree ever sends the guest back by redirect, the order page finds its token here (the
-      // return address deliberately carries none).
-      try {
-        sessionStorage.setItem(`cq-track:${order.id}`, trackToken || "");
-      } catch {
-        // private mode: the page still works without the redirect
-      }
       const cashfree = await loadCashfree(payment.mode);
       const touch = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
       if (touch) {
