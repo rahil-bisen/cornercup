@@ -1,6 +1,6 @@
 // One cart line in the sheet. Swipe it left to reveal a red Remove; past the threshold (or a flick, or
-// a tap on Remove) it collapses and the page offers Undo. A visible Remove link does the same for
-// keyboards and anyone who doesn't swipe. Changing the quantity ticks the price and bounces the
+// a tap on Remove) it collapses and the page offers Undo. For keyboards and anyone who doesn't swipe,
+// − at one does the same. Changing the quantity ticks the price and bounces the
 // thumbnail; a line that arrives while the sheet is open slides in from the top with a warm glow.
 // Transform and opacity only; with reduced motion everything still works, just without movement.
 import { useRef, useState } from "react";
@@ -110,15 +110,12 @@ export default function CartLine({ line, isNew, note, noteOpen, onOpenNote, onCl
               <button type="button" className="link-btn sheet-add-note" onClick={onOpenNote}>
                 + Add a note
               </button>
-              <button type="button" className="link-btn sheet-remove" onClick={() => onRemove(line)} aria-label={`Remove ${name} from your order`}>
-                Remove
-              </button>
             </span>
           )}
         </div>
         <div className="sheet-line-side">
           <div className="stepper">
-            <button type="button" onClick={() => (line.qty <= 1 ? onRemove(line) : onQty(id, line.qty - 1))} aria-label={`Remove one ${name}`}>
+            <button type="button" onClick={() => (line.qty <= 1 ? onRemove(line) : onQty(id, line.qty - 1))} aria-label={line.qty <= 1 ? `Remove ${name} from order` : `Remove one ${name}`}>
               −
             </button>
             <span aria-live="polite">{line.qty}</span>
