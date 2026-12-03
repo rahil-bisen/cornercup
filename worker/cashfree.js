@@ -47,11 +47,13 @@ export function indianMobile(value) {
 
 // The create-order request. Online payment is UPI only, enforced here on the server twice over:
 // payment_methods (the checkout's list) and payment_methods_filters (honoured when the payment is made).
-export function cashfreeOrderBody({ order, slug, phone, origin }) {
+// `ref` is the Cashfree order id (the ticket id, or "<id>-<round>" once items were added to it) and
+// `amountCents` what is owed now; both default to the ticket's own id and total.
+export function cashfreeOrderBody({ order, slug, phone, origin, ref = order.id, amountCents = order.total_cents }) {
   return {
-    order_id: order.id,
+    order_id: ref,
     // A JSON number, as the API asks. Number("19.99") prints back as 19.99 exactly.
-    order_amount: Number(rupees(order.total_cents)),
+    order_amount: Number(rupees(amountCents)),
     order_currency: "INR",
     customer_details: {
       customer_id: `guest${String(order.id).replace(/[^A-Za-z0-9]/g, "")}`,

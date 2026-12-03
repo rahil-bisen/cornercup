@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import QRCode from "qrcode";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
@@ -841,6 +841,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                               Auto
                             </span>
                           )}
+                          {order.itemsAdded && (
+                            <span className="added-items-tag" title="The guest added items to this order">
+                              + Added items
+                            </span>
+                          )}
                         </p>
                         <p className="order-id">{hasDailyNumber(order) ? order.tableLabel : `#${order.id}`}</p>
                         {(order.paymentTxn || order.paymentRef) && (
@@ -856,16 +861,27 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                     </div>
                     <ul className="order-items cq-copy">
                       {order.items.map((item, index) => (
-                        <li key={`${order.id}-${index}`}>
-                          <span className="qty">{item.qty}×</span>
-                          <span>
-                            {item.name}
-                            <LineOptions options={item.options} ticket />
-                            {item.note && <span className="order-item-note">“{item.note}”</span>}
-                          </span>
-                        </li>
+                        <Fragment key={`${order.id}-${index}`}>
+                          {/* Items the guest added later sit under their own heading, once per round. */}
+                          {item.round > 0 && (index === 0 || order.items[index - 1].round !== item.round) && (
+                            <li className="order-items-added">Added</li>
+                          )}
+                          <li>
+                            <span className="qty">{item.qty}×</span>
+                            <span>
+                              {item.name}
+                              <LineOptions options={item.options} ticket />
+                              {item.note && <span className="order-item-note">“{item.note}”</span>}
+                            </span>
+                          </li>
+                        </Fragment>
                       ))}
                     </ul>
+                    {order.paidCents > 0 && !settled(order) && order.status !== "cancelled" && (
+                      <p className="order-id">
+                        Paid {money(order.paidCents)} earlier · {money(order.totalCents - order.paidCents)} due for the added items
+                      </p>
+                    )}
                     {order.note && <p className="order-note cq-copy">“{order.note}”</p>}
                     <div className="order-pay">
                       <PaymentChip order={order} />

@@ -4914,3 +4914,56 @@ select,
 .sheet-line-links .link-btn {
   white-space: nowrap;
 }
+
+/* "Add something else": the menu attached to an open order, the split bill and added lines. */
+.adding-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cream-2);
+  color: var(--ink);
+}
+.pay-split {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--cream-2);
+  color: var(--ink);
+}
+.added-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--cream-2);
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.added-items-tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-dark);
+  color: var(--white);
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.order-items .order-items-added {
+  margin-top: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
+}

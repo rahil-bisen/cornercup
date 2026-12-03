@@ -929,6 +929,21 @@ export default {
       return json({ ok: true });
     }
 
+    if (url.pathname === "/order-count") {
+      const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ?").bind(Number(body.cafeId)).first();
+      return json({ count: Number(row.n) });
+    }
+
+    if (url.pathname === "/order-items") {
+      const { results } = await env.DB.prepare(
+        "SELECT oi.menu_item_id, oi.qty, oi.price_cents, oi.add_round FROM order_items oi JOIN orders o ON o.id = oi.order_id " +
+          "WHERE oi.order_id = ? AND o.cafe_id = ? ORDER BY oi.id"
+      )
+        .bind(String(body.orderId || ""), Number(body.cafeId))
+        .all();
+      return json({ items: results });
+    }
+
     if (url.pathname === "/order-raw") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND cafe_id = ?")
         .bind(String(body.orderId || ""), Number(body.cafeId))
@@ -1183,6 +1198,14 @@ export default {
         sets.push("payment_ref = ?");
         binds.push(String(body.paymentRef));
       }
+      if (body.paidAt != null) {
+        sets.push("paid_at = ?");
+        binds.push(String(body.paidAt));
+      }
+      if (body.businessDate != null) {
+        sets.push("business_date = ?");
+        binds.push(String(body.businessDate));
+      }
       // No fields means read-only, which lets a test assert stored state without another route.
       if (sets.length) {
         await env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?`)
@@ -1190,7 +1213,7 @@ export default {
           .run();
       }
       const row = await env.DB.prepare(
-        "SELECT id, status, payment_status, payment_method, payment_ref, total_cents FROM orders WHERE id = ? AND cafe_id = ?"
+        "SELECT id, status, payment_status, payment_method, payment_ref, paid_at, total_cents, paid_cents, add_round, items_added, queue_no, business_date FROM orders WHERE id = ? AND cafe_id = ?"
       )
         .bind(body.orderId, body.cafeId)
         .first();

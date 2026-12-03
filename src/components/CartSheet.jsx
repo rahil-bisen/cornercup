@@ -49,6 +49,8 @@ function OpenCartSheet({
   // Loyalty: the reward or offer lines the server will add, and the stamp-card section.
   discountLines = [],
   loyaltySlot = null,
+  // "Add to Order #21" when the cart joins an open order; otherwise the usual send label.
+  placeLabel = "",
 }) {
   const sheetRef = useRef(null);
   // Which line's note field is open. A line that already has a note shows its field from the start.
@@ -248,6 +250,7 @@ function OpenCartSheet({
 
           {loyaltySlot}
 
+          {onNote && (
           <label className="field">
             <span>Anything else the kitchen should know? (optional)</span>
             <textarea
@@ -258,6 +261,7 @@ function OpenCartSheet({
               onChange={(event) => onNote(event.target.value)}
             />
           </label>
+          )}
 
           {error && (
             <p className="alert" role="alert">
@@ -296,7 +300,7 @@ function OpenCartSheet({
             onClick={onPlace}
             disabled={lines.length === 0 || orderingClosed || lines.some((line) => line.problem)}
           >
-            {placing ? "Sending…" : payOnline ? "Send order & pay" : "Send order"}
+            {placing ? "Sending…" : placeLabel || (payOnline ? "Send order & pay" : "Send order")}
           </MotionButton>
           <button type="button" className="link-btn center-self" onClick={onClose}>
             Add more items

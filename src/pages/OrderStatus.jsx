@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { api, cafePath } from "../lib/api.js";
+import { api, cafePath, cafeSlug } from "../lib/api.js";
+import { clearActiveOrder, writeActiveOrder } from "../lib/activeOrder.js";
 import { clockTime, money } from "../lib/money.js";
 import PaymentPanel from "../components/PaymentPanel.jsx";
 import { loadSiteConfig, useCafeTitle } from "../lib/config.js";
@@ -189,6 +190,14 @@ export default function OrderStatus() {
       .catch(() => {});
   };
 
+  // This device's open order at this café, so "Add something else" adds to it. A served, cancelled or
+  // yesterday's order is forgotten, and the next items go in as a new order.
+  useEffect(() => {
+    if (!order) return;
+    if (order.canAddItems) writeActiveOrder(cafeSlug(), order, trackToken, order.tableId);
+    else clearActiveOrder(cafeSlug(), order.id);
+  }, [order, trackToken]);
+
   // A link with no fragment cannot prove anything, and there is no request worth sending. Show the same
   // card rather than waiting forever on a reply that will never come.
   if (error || !trackToken) {
@@ -252,6 +261,9 @@ export default function OrderStatus() {
   const payment = paymentSummary(order);
   const needsPayment =
     order.paymentStatus === "unpaid" && order.paymentMethod !== "counter" && order.status !== "cancelled";
+  // Items added after paying: the earlier payment stands and only the difference is owed.
+  const due = order.dueCents == null ? order.totalCents : order.dueCents;
+  const part = !cancelled && order.paidCents > 0 && due > 0;
 
   return (
     <main className="page-narrow status-page">
@@ -294,7 +306,13 @@ export default function OrderStatus() {
         </div>
       ) : (
         <>
-          {needsPayment && <PaymentPanel order={order} onUpdated={refresh} trackToken={trackToken} />}
+          {part && (
+            <p className="pay-split" role="status">
+              Paid {money(order.paidCents)}, now due <strong>{money(order.dueCents)}</strong> for the items you added.
+            </p>
+          )}
+          {/* The panel charges what is owed now: the whole bill, or only the added items' balance. */}
+          {needsPayment && <PaymentPanel order={{ ...order, totalCents: due }} onUpdated={refresh} trackToken={trackToken} />}
 
           {!needsPayment && (
             <p className={`pay-status ${payment.tone}`}>
@@ -345,6 +363,7 @@ export default function OrderStatus() {
             <li key={`${item.name}-${index}`}>
               <span className="receipt-name">
                 {item.qty}× {item.name}
+                {item.round > 0 && <span className="added-tag">Added</span>}
                 <LineOptions options={item.options} />
                 {item.note && <span className="receipt-item-note">“{item.note}”</span>}
               </span>
@@ -377,7 +396,8 @@ export default function OrderStatus() {
       </section>
 
       <div className="status-actions">
-        <Link className="btn ghost" to={menuPath(order)}>
+        {/* While the order is open the menu opens attached to it, so the new items join this order. */}
+        <Link className="btn ghost" to={menuPath(order)} state={order.canAddItems ? { addTo: order.id } : undefined}>
           Add something else
         </Link>
         {!finished && (
