@@ -22,7 +22,7 @@ import {
 } from "../lib/checkout.js";
 import { flyToCart } from "../lib/flyToCart.js";
 import CoffeeCartBar from "../components/CoffeeCartBar.jsx";
-import { addToCart, itemGroups, lineKey, migrateCart, replaceLine, resolveLines, setLineQty } from "../lib/cartLines.js";
+import { MAX_QTY, addIfAllowed, addToCart, canAdd, itemGroups, lineKey, migrateCart, replaceLine, resolveLines, setLineQty } from "../lib/cartLines.js";
 import UsualCard from "../components/UsualCard.jsx";
 import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
 import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
@@ -399,7 +399,8 @@ export default function Menu() {
       else if (editKey) delete next[key];
       return next;
     });
-    if (!editKey) {
+    // A new line that merged into one already at the limit added nothing: no "+1", no throw.
+    if (!editKey && canAdd(item, cart[key] ? cart[key].qty : 0)) {
       setLastAdd((cur) => ({ id: item.id, n: cur.n + 1 }));
       if (button) flyToCart(button);
     }
@@ -437,8 +438,9 @@ export default function Menu() {
         openCustomise(item);
         return;
       }
-      addOne(itemId);
-      flyToCart(button);
+      // The plain line's quantity before this tap decides; at the limit or sold out nothing happens.
+      const current = cart[String(itemId)] ? cart[String(itemId)].qty : 0;
+      addIfAllowed(item, current, () => addOne(itemId), () => flyToCart(button));
     },
     // The card's minus: one fewer of the plain line, or of the item's most recently added variation.
     minus: (itemId) => {
@@ -838,9 +840,16 @@ export default function Menu() {
               itemsById={itemsById}
               groupsById={groupsById}
               onAdd={(item, optionIds, button) => {
-                setCart((current) => addToCart(current, item.id, optionIds, 1));
-                setLastAdd((cur) => ({ id: item.id, n: cur.n + 1 }));
-                if (button) flyToCart(button);
+                const key = lineKey(item.id, optionIds);
+                addIfAllowed(
+                  item,
+                  cart[key] ? cart[key].qty : 0,
+                  () => {
+                    setCart((current) => addToCart(current, item.id, optionIds, 1));
+                    setLastAdd((cur) => ({ id: item.id, n: cur.n + 1 }));
+                  },
+                  () => button && flyToCart(button)
+                );
               }}
               onCustomise={(item, optionIds) => openCustomise(item, { optionIds, qty: 1, note: "" })}
             />
@@ -1109,6 +1118,9 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plu
   const ready = useMotionReady();
   const move = reduce ? INSTANT : SNAPPY;
   const animated = live && ready && !reduce;
+  // A plain item's card count is its one line, so at the limit + is off. With options, + opens the
+  // sheet for a new variation, which has its own limit there.
+  const full = !customise && !canAdd(item, qty);
   return (
     <m.li
       className={`menu-item${item.available ? "" : " sold-out"}`}
@@ -1169,13 +1181,24 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plu
                 layout={ready && !reduce ? "position" : false}
                 transition={move}
                 onClick={(event) => actions.add(item.id, event.currentTarget)}
-                aria-label={customise ? `Choose options for ${item.name}` : qty ? `Add one ${item.name}` : `Add ${item.name} to your order`}
+                disabled={full}
+                aria-disabled={full ? "true" : undefined}
+                aria-label={
+                  full
+                    ? `Maximum of ${MAX_QTY} reached for ${item.name}`
+                    : customise
+                      ? `Choose options for ${item.name}`
+                      : qty
+                        ? `Add one ${item.name}`
+                        : `Add ${item.name} to your order`
+                }
                 aria-haspopup={customise ? "dialog" : undefined}
               >
                 +
               </m.button>
             </m.div>
           )}
+          {full && <span className="qty-max">Max {MAX_QTY} per order</span>}
           {plusOne > 0 && <PlusOne key={plusOne} />}
         </div>
       </div>

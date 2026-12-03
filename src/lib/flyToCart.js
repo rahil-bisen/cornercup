@@ -6,6 +6,8 @@ const MS = 650;
 
 export function flyToCart(button) {
   if (!button || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  // A disabled + (the item is at its limit) adds nothing, so nothing is thrown.
+  if (button.disabled || button.getAttribute("aria-disabled") === "true") return;
   const from = button.getBoundingClientRect();
   const thumb = button.closest("li")?.querySelector(".menu-thumb");
   const img = thumb?.querySelector("img");

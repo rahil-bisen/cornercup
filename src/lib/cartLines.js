@@ -2,6 +2,28 @@
 // item's key is its id, so a cart saved before options existed ({ "12": 2 }) reads as the same lines.
 // Prices here are for display only: the server prices every line again.
 
+// The most of one line (an item with its options) a guest can order. The server clamps to the same
+// number (worker/orders.js MAX_LINE_QTY); tests/cart.limit.test.mjs keeps the two equal.
+export const MAX_QTY = 20;
+
+// The one rule for "may one more go in?": the item is on sale and the line is below its limit.
+// shortcut: items have no per-item limit or stock count yet; when they do, return it from lineLimit.
+export function lineLimit() {
+  return MAX_QTY;
+}
+
+export function canAdd(item, currentQty) {
+  return Boolean(item && item.available) && (Number(currentQty) || 0) < lineLimit(item);
+}
+
+// Adds only when allowed, and runs `onAdded` (the fly-to-cart animation) only when it really added.
+export function addIfAllowed(item, currentQty, add, onAdded) {
+  if (!canAdd(item, currentQty)) return false;
+  add();
+  if (onAdded) onAdded();
+  return true;
+}
+
 // Same rule as worker/orders.js lineKey.
 export function lineKey(itemId, optionIds = []) {
   const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
@@ -17,17 +39,17 @@ export function migrateCart(raw) {
   for (const [key, value] of Object.entries(raw)) {
     if (typeof value === "number") {
       const itemId = Number(key);
-      const qty = Math.min(20, Math.floor(value));
+      const qty = Math.min(MAX_QTY, Math.floor(value));
       if (Number.isInteger(itemId) && itemId > 0 && qty > 0) out[String(itemId)] = { itemId, optionIds: null, qty };
       continue;
     }
     if (!value || typeof value !== "object") continue;
     const itemId = Number(value.itemId);
-    const qty = Math.min(20, Math.floor(Number(value.qty)));
+    const qty = Math.min(MAX_QTY, Math.floor(Number(value.qty)));
     if (!Number.isInteger(itemId) || itemId < 1 || !(qty > 0)) continue;
     const optionIds = Array.isArray(value.optionIds) ? value.optionIds.map(Number).filter((id) => Number.isInteger(id) && id > 0) : null;
     const k = optionIds ? lineKey(itemId, optionIds) : String(itemId);
-    out[k] = { itemId, optionIds, qty: Math.min(20, qty + (out[k] ? out[k].qty : 0)) };
+    out[k] = { itemId, optionIds, qty: Math.min(MAX_QTY, qty + (out[k] ? out[k].qty : 0)) };
   }
   return out;
 }
@@ -99,13 +121,13 @@ export function resolveLines(cart, itemsById, groupsById) {
 export function addToCart(cart, itemId, optionIds, qty) {
   const key = lineKey(itemId, optionIds);
   const prev = cart[key] ? cart[key].qty : 0;
-  return { ...cart, [key]: { itemId, optionIds: [...optionIds].sort((a, b) => a - b), qty: Math.min(20, prev + qty) } };
+  return { ...cart, [key]: { itemId, optionIds: [...optionIds].sort((a, b) => a - b), qty: Math.min(MAX_QTY, prev + qty) } };
 }
 
 export function setLineQty(cart, key, qty) {
   const next = { ...cart };
   if (qty <= 0) delete next[key];
-  else if (next[key]) next[key] = { ...next[key], qty: Math.min(20, qty) };
+  else if (next[key]) next[key] = { ...next[key], qty: Math.min(MAX_QTY, qty) };
   return next;
 }
 
