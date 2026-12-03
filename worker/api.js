@@ -127,6 +127,17 @@ import {
 } from "./cashfree.js";
 import { archiveStatements, deleteStatements, isRemovalGuardFailure, restoreStatements } from "./cafe-removal.js";
 import {
+  DEFAULT_RADIUS_M,
+  LOCATION_MODES,
+  MAX_RADIUS_M,
+  MIN_RADIUS_M,
+  cafeLocation,
+  checkApplies,
+  judgeFix,
+  locationDecision,
+  readGuestFix,
+} from "./location.js";
+import {
   cafeSettings,
   createCafe,
   defaultCafe,
@@ -545,6 +556,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
 
     if (path[1] === "settings" && method === "GET") return adminSettings(cafe);
     if (path[1] === "settings" && method === "PATCH") return adminSaveSettings(request, env, cafe);
+    if (path[1] === "location-test" && method === "POST") return adminLocationTest(request, env, cafe);
 
     if (path[1] === "orders" && method === "GET") return adminOrders(env, cafe);
     if (path[1] === "sales" && method === "GET") return adminSales(env, cafe, url);
@@ -1183,6 +1195,9 @@ async function getConfig(env, cafe) {
       address: settings.contactAddress,
     },
     service: { mode: settings.serviceMode, typicalWaitMin: settings.typicalWaitMin },
+    // Which orders ask for the guest's location: "off", "pay_at_counter_only" or "all_orders". Never the
+    // café's coordinates: the server does the comparison.
+    location: { check: cafeLocation(cafe).check },
     // Whether this deployment can accept an order at all. Checkout fails closed with a 503 while no
     // tracking key is configured, so the menu says so up front instead of after the guest fills a cart.
     // A boolean only: it never reveals which secret is missing.
@@ -1357,7 +1372,7 @@ async function orderTrackToken(env, cafeId, orderId) {
 async function authorisedOrder(env, cafe, id, token) {
   if (!token) return null;
   const order = await env.DB.prepare(
-    "SELECT id, status, payment_status, track_hash FROM orders WHERE id = ? AND cafe_id = ?"
+    "SELECT id, status, payment_status, location_verdict, track_hash FROM orders WHERE id = ? AND cafe_id = ?"
   )
     .bind(id, cafe.id)
     .first();
@@ -1396,6 +1411,21 @@ async function committedAbandonResponse(env, cafe, orderId) {
   );
 }
 
+// A pay-at-counter order the location check turned away. Repeated "outside" answers from one address
+// (more than 5 in 10 minutes) get the ordinary rate-limit reply. A storage hiccup never blocks a guest
+// more than the check itself already did.
+async function locationRefused(request, env, cafe, located) {
+  if (located.code === "location_outside") {
+    try {
+      const hit = await touchRateLimit(env, `locout:${cafe.id}:${await clientIpHash(request)}`, 5, 10 * 60 * 1000, 6);
+      if (hit.count > 5) return json({ error: "Too many requests. Please try again in a few minutes." }, 429);
+    } catch (err) {
+      console.error("Location rate limit failed", { cafeId: cafe.id, error: err && err.message ? err.message : String(err) });
+    }
+  }
+  return json({ error: located.refuse, code: located.code }, 403);
+}
+
 async function createOrder(request, env, cafe) {
   const headerKey = (request.headers.get("idempotency-key") || "").trim();
   const body = await readJson(request, BODY_LIMITS.checkout);
@@ -1429,6 +1459,10 @@ async function createOrder(request, env, cafe) {
   if (normalized.loyalty && normalized.loyalty.code && (await loyaltyCodeLimited(request, env, cafe))) {
     return json({ error: "Too many code attempts. Please wait a while and try again." }, 429);
   }
+  // Is the guest at the café? Decided before anything is claimed or written (worker/location.js).
+  const located = locationDecision(cafeLocation(cafe), body, normalized.paymentMethod);
+  if (located.error) return json({ error: located.error, code: "location_invalid" }, 400);
+  if (located.refuse) return locationRefused(request, env, cafe, located);
 
   // Transitional: a client from before the key existed still gets an order, with no retry protection
   // — but it gets a fingerprint, so no unverifiable row is ever written again.
@@ -1612,6 +1646,8 @@ async function createOrder(request, env, cafe) {
       note: normalized.note,
       totalCents,
       paymentMethod: normalized.paymentMethod,
+      locationVerdict: located.verdict,
+      locationDistanceM: located.distanceM,
       // The café-local business day of this order, from the same instant as its created_at.
       ...day,
       key: idempotencyKey,
@@ -1917,6 +1953,10 @@ async function addOrderItems(request, env, cafe, id, ctx) {
   const today = cafeDay(Date.now(), cafeSettings(cafe).tzOffsetMin).businessDate;
   const isClosed = (row) => !row || row.status === "served" || row.status === "cancelled" || row.business_date !== today;
   if (isClosed(order)) return closed();
+  // The same location rule as a new order, judged by how this order is being paid.
+  const located = locationDecision(cafeLocation(cafe), body, order.payment_method === "counter" ? "counter" : "online");
+  if (located.error) return json({ error: located.error, code: "location_invalid" }, 400);
+  if (located.refuse) return locationRefused(request, env, cafe, located);
 
   // Same checks and prices as a new order: on this café's menu, available, options valid, priced here.
   const ids = [...normalized.wanted.keys()];
@@ -2026,6 +2066,15 @@ async function submitPayment(request, env, cafe, id) {
   if (!body || body.status !== "counter") return json({ error: "Unknown payment option." }, 400);
 
   if (order.status === "cancelled") return json({ error: "This order was cancelled by the café." }, 409);
+  // An order placed to pay online, or from away, can't quietly become pay-at-counter: that would skip
+  // the location check. Orders from before the check (no verdict) are unchanged.
+  if (
+    checkApplies(cafeLocation(cafe).check, "counter") &&
+    order.location_verdict != null &&
+    order.location_verdict !== "inside"
+  ) {
+    return json({ error: "Please pay online by UPI, or ask our staff to take payment.", code: "location_required" }, 403);
+  }
 
   // One conditional write instead of a check followed by a write: the guard is evaluated inside the
   // UPDATE, so a payment the gateway or staff confirmed between the read above and this statement
@@ -4177,7 +4226,7 @@ async function adminOrders(env, cafe) {
   // The 24-hour window keeps the board tidy, but an order still sitting in "new" from last night
   // must not disappear from the kitchen just because the clock rolled over.
   const { results: orders } = await env.DB.prepare(
-    "SELECT id, table_id, table_label, note, status, total_cents, paid_cents, items_added, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
+    "SELECT id, table_id, table_label, note, status, total_cents, paid_cents, items_added, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, location_verdict, location_distance_m, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -4248,6 +4297,9 @@ async function adminOrders(env, cafe) {
       paidCents: Number(order.paid_cents) || 0,
       // "+ Added items" until staff move the ticket on.
       itemsAdded: Boolean(order.items_added),
+      // "outside" or "denied" shows "Location not verified" so staff can check before preparing.
+      locationVerdict: order.location_verdict || null,
+      locationDistanceM: order.location_distance_m == null ? null : Number(order.location_distance_m),
       paymentMethod: order.payment_method || "counter",
       paymentStatus: order.payment_status || "unpaid",
       paymentRef: order.payment_ref,
@@ -4570,8 +4622,34 @@ async function adminWinbackSent(request, env, cafe, codeId) {
 
 // Everything a new outlet needs that used to live in Worker variables: name, service mode, the
 // café clock and the contact details Razorpay's website review expects on the policy pages.
+// The settings panel's view: the shared settings plus the location check, which only the owner sees.
+function ownerSettings(cafe) {
+  const place = cafeLocation(cafe);
+  return {
+    ...cafeSettings(cafe),
+    locationLat: place.lat,
+    locationLng: place.lng,
+    locationRadiusM: place.radiusM,
+    locationCheck: place.mode,
+  };
+}
+
 async function adminSettings(cafe) {
-  return json({ slug: cafe.slug, settings: cafeSettings(cafe) });
+  return json({ slug: cafe.slug, settings: ownerSettings(cafe) });
+}
+
+// "Test: am I inside?" from the owner's phone: the same judgement a guest's order gets, nothing stored.
+async function adminLocationTest(request, env, cafe) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) return json({ error: "That request couldn't be verified. Reload the board and try again." }, 403);
+  const body = await readJson(request, BODY_LIMITS.settings);
+  if (!body) return json({ error: "We couldn't read that location." }, 400);
+  const place = cafeLocation(cafe);
+  if (place.lat == null) return json({ error: "Save the café's location first." }, 409);
+  const read = readGuestFix(body);
+  if (read.error || !read.fix) return json({ error: "Your location couldn't be read. Please try again." }, 400);
+  const judged = judgeFix(place, read.fix);
+  return json({ ...judged, radiusM: place.radiusM, accuracyM: Math.round(read.fix.accuracy) });
 }
 
 /* ------------------------------------------------ settings re-authentication */
@@ -4716,6 +4794,34 @@ async function adminSaveSettings(request, env, cafe) {
     patch.typical_wait_min = wait;
   }
 
+  // The café's point for the location check: both numbers, or both null to remove it.
+  if (body.locationLat !== undefined || body.locationLng !== undefined) {
+    const lat = body.locationLat;
+    const lng = body.locationLng;
+    if (lat === null && lng === null) {
+      patch.location_lat = null;
+      patch.location_lng = null;
+    } else {
+      const fix = readGuestFix({ location: { lat, lng, accuracy: 0 } });
+      if (fix.error) return json({ error: "That location doesn't look right." }, 400);
+      patch.location_lat = lat;
+      patch.location_lng = lng;
+    }
+  }
+
+  if (body.locationRadiusM !== undefined) {
+    const radius = body.locationRadiusM === null || body.locationRadiusM === "" ? DEFAULT_RADIUS_M : Number(body.locationRadiusM);
+    if (!Number.isInteger(radius) || radius < MIN_RADIUS_M || radius > MAX_RADIUS_M) {
+      return json({ error: `The radius should be a whole number of metres, ${MIN_RADIUS_M} to ${MAX_RADIUS_M}.` }, 400);
+    }
+    patch.location_radius_m = radius;
+  }
+
+  if (body.locationCheck !== undefined) {
+    if (!LOCATION_MODES.includes(body.locationCheck)) return json({ error: "Choose a location check mode." }, 400);
+    patch.location_check = body.locationCheck;
+  }
+
   if (body.contactAddress !== undefined) {
     const address = String(body.contactAddress).trim();
     if (address.length > 200) return json({ error: "That address is too long (200 characters max)." }, 400);
@@ -4832,7 +4938,7 @@ async function adminSaveSettings(request, env, cafe) {
         cafeId: updated.id,
       });
       await removeOwnerSessionQuietly(env, updated.id, replacementSession);
-      return json({ slug: updated.slug, settings: cafeSettings(updated) });
+      return json({ slug: updated.slug, settings: ownerSettings(updated) });
     }
 
     // Every other row for this café is dead by the version bump; dropping it keeps the table small.
@@ -4847,7 +4953,7 @@ async function adminSaveSettings(request, env, cafe) {
       });
     }
 
-    return json({ slug: updated.slug, settings: cafeSettings(updated) }, 200, {
+    return json({ slug: updated.slug, settings: ownerSettings(updated) }, 200, {
       "set-cookie": sessionCookie(
         request,
         await issueToken(env, ownerSubject(updated, version, replacementSession)),
@@ -4857,7 +4963,7 @@ async function adminSaveSettings(request, env, cafe) {
     });
   }
 
-  return json({ slug: updated.slug, settings: cafeSettings(updated) });
+  return json({ slug: updated.slug, settings: ownerSettings(updated) });
 }
 
 // Veg / non-veg / egg, as the owner set it. NULL (every item that predates the field) means "not

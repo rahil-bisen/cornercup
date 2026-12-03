@@ -27,6 +27,7 @@ import UsualCard from "../components/UsualCard.jsx";
 import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
 import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
 import { clearActiveOrder, readActiveOrder, writeActiveOrder } from "../lib/activeOrder.js";
+import { LOCATION_REASON, forgetGuestLocation, guestLocation, locationCheckApplies } from "../lib/guestLocation.js";
 import { orderLabel } from "../lib/orderNumber.js";
 
 export default function Menu() {
@@ -552,6 +553,10 @@ export default function Menu() {
   // The server reports when it cannot take an order (no tracking key configured). Only an explicit
   // `false` closes checkout, so a config from an older Worker without the field keeps ordering open.
   const orderingClosed = Boolean(config && config.ordering && config.ordering.available === false);
+  // Whether this café checks the guest is here for this kind of order (see src/lib/guestLocation.js).
+  const checkLocation = locationCheckApplies(config, payOnline);
+  // A location refusal may be fixed by turning location on or stepping inside, so ask afresh next time.
+  const LOCATION_CODES = ["location_outside", "location_required", "location_invalid"];
 
   const buildCheckoutPayload = () => ({
     ...(activeTable ? { tableId: Number(activeTable) } : {}),
@@ -604,9 +609,10 @@ export default function Menu() {
   // Items for the attached order: same lines, its own retry-safe key, and the order's tracking token.
   const addToOrder = async () => {
     const addKey = `${checkoutKey}:add:${adding.orderId}`;
-    const body = JSON.stringify({ items: buildCheckoutPayload().items });
     setPlacing(true);
     try {
+      const located = checkLocation ? await guestLocation(cafeSlug()) : {};
+      const body = JSON.stringify({ items: buildCheckoutPayload().items, ...located });
       const attempt = openCheckout(addKey, body);
       const payload = await api(`/api/orders/${encodeURIComponent(adding.orderId)}/items`, {
         method: "POST",
@@ -621,6 +627,7 @@ export default function Menu() {
       navigate(orderLink(payload.order, adding.trackToken, adding.tableId));
     } catch (err) {
       if (err && (err.code === "idempotency_key_reused" || err.code === "order_closed")) clearCheckout(addKey);
+      if (err && LOCATION_CODES.includes(err.code)) forgetGuestLocation(cafeSlug());
       if (err && err.code === "order_closed") {
         // Served, cancelled or yesterday's: the same cart goes in as a new order on the next tap.
         clearActiveOrder(cafeSlug(), adding.orderId);
@@ -647,10 +654,12 @@ export default function Menu() {
     }
     setPlacing(true);
 
-    const body = JSON.stringify(buildCheckoutPayload());
     const pending = readCheckout(checkoutKey);
 
     try {
+      // Asked once per session; the reason is already on screen above the button.
+      const located = checkLocation ? await guestLocation(cafeSlug()) : {};
+      const body = JSON.stringify({ ...buildCheckoutPayload(), ...located });
       // The cart changed while a checkout was unresolved. Never re-POST the old body: if that request
       // never reached the server, the POST would place an order the guest no longer wants. Settle the
       // old key first, and trust only a terminal answer.
@@ -701,6 +710,7 @@ export default function Menu() {
       if (err && (err.code === "idempotency_key_reused" || err.code === "checkout_abandoned")) {
         clearCheckout(checkoutKey);
       }
+      if (err && LOCATION_CODES.includes(err.code)) forgetGuestLocation(cafeSlug());
       setPlaceError(err.message);
     } finally {
       setPlacing(false);
@@ -1080,6 +1090,7 @@ export default function Menu() {
             onClose={() => setSheetOpen(false)}
             onPlace={placeOrder}
             placeLabel={adding ? `Add to Order ${addingLabel}` : ""}
+            locationNote={checkLocation ? LOCATION_REASON : ""}
             total={cartTotal}
             discountLines={discountLines}
             loyaltySlot={

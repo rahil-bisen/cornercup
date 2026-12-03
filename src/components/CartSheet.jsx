@@ -51,6 +51,8 @@ function OpenCartSheet({
   loyaltySlot = null,
   // "Add to Order #21" when the cart joins an open order; otherwise the usual send label.
   placeLabel = "",
+  // One line shown before the browser asks for location, when this café checks it for this order.
+  locationNote = "",
 }) {
   const sheetRef = useRef(null);
   // Which line's note field is open. A line that already has a note shows its field from the start.
@@ -285,6 +287,7 @@ function OpenCartSheet({
             </p>
           )}
           {payOnline && testMode && <TestModeNotice />}
+          {locationNote && !orderingClosed && <p className="muted small center location-note">📍 {locationNote}</p>}
           <div className="sheet-total">
             <span className="muted">Total</span>
             <strong aria-live="polite" aria-atomic="true">

@@ -10,6 +10,7 @@ import TestModeNotice from "../components/TestModeNotice.jsx";
 import { hasDailyNumber, orderLabel, orderMatchesTerm } from "../lib/orderNumber.js";
 import DietMark from "../components/DietMark.jsx";
 import LineOptions from "../components/LineOptions.jsx";
+import { freshLocation } from "../lib/guestLocation.js";
 import { placeholderInitial } from "../lib/menuImages.js";
 import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
@@ -841,6 +842,18 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                               Auto
                             </span>
                           )}
+                          {(order.locationVerdict === "outside" || order.locationVerdict === "denied") && (
+                            <span
+                              className="location-tag"
+                              title={
+                                order.locationVerdict === "outside"
+                                  ? `The guest's phone was about ${order.locationDistanceM ?? "?"} m from the café`
+                                  : "The guest didn't share their location"
+                              }
+                            >
+                              ⚠ Location not verified
+                            </span>
+                          )}
                           {order.itemsAdded && (
                             <span className="added-items-tag" title="The guest added items to this order">
                               + Added items
@@ -1036,6 +1049,114 @@ export function missingContactDetails(settings) {
     .map(([label]) => label);
 }
 
+const LOCATION_FAIL = "Couldn't get a location. Allow location for this site and try again, ideally near a window.";
+
+// The café's point and how strict the "are you here?" check is. Saved with the rest of the form; the
+// test uses the saved point, exactly as a guest's order would.
+function LocationSettings({ form, update, saved, call }) {
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  const hasPoint = form.locationLat != null && form.locationLng != null;
+  const savedPoint = saved && saved.locationLat != null;
+
+  const useHere = async () => {
+    setBusy("here");
+    setNote("");
+    const fields = await freshLocation();
+    setBusy("");
+    if (!fields.location) return setNote(LOCATION_FAIL);
+    update("locationLat", fields.location.lat);
+    update("locationLng", fields.location.lng);
+    setNote(`Got it (accurate to about ${Math.round(fields.location.accuracy)} m). Save to start using it.`);
+  };
+
+  const test = async () => {
+    setBusy("test");
+    setNote("");
+    try {
+      const fields = await freshLocation();
+      if (!fields.location) return setNote(LOCATION_FAIL);
+      const result = await call("/api/admin/location-test", { method: "POST", body: JSON.stringify(fields) });
+      setNote(
+        result.verdict === "inside"
+          ? `Inside ✓ about ${result.distanceM} m from the café's point (radius ${result.radiusM} m, your accuracy ${result.accuracyM} m).`
+          : `Outside: about ${result.distanceM} m away (radius ${result.radiusM} m, your accuracy ${result.accuracyM} m). Pay-at-counter orders from here would be refused.`
+      );
+    } catch (err) {
+      setNote(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <fieldset className="location-settings">
+      <legend>Location check</legend>
+      <p className="muted small">
+        Stops prank and from-home orders by checking the guest&rsquo;s phone is at the café. Phone location can be off
+        indoors, so it never works alone: online UPI orders always go through, and only pay-at-counter orders can be
+        refused. Guests&rsquo; coordinates are never saved, only &ldquo;inside&rdquo; or &ldquo;outside&rdquo; and a rough distance.
+      </p>
+      <label className="field">
+        <span>Check</span>
+        <select value={form.locationCheck} onChange={(event) => update("locationCheck", event.target.value)}>
+          <option value="off">Off: no location check</option>
+          <option value="pay_at_counter_only">Pay-at-counter orders only (recommended): guests away from the café pay online by UPI</option>
+          <option value="all_orders">All orders: also check UPI orders, and flag them on the board (never refused)</option>
+        </select>
+      </label>
+      <div className="add-grid">
+        <label className="field">
+          <span>Radius (metres)</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min="25"
+            max="2000"
+            step="5"
+            value={form.locationRadiusM ?? 150}
+            onChange={(event) => update("locationRadiusM", event.target.value)}
+          />
+        </label>
+        <div className="field">
+          <span>Café&rsquo;s point</span>
+          <p className="small">
+            {hasPoint ? `${Number(form.locationLat).toFixed(5)}, ${Number(form.locationLng).toFixed(5)}` : "Not set, so the check is off"}
+          </p>
+        </div>
+      </div>
+      <div className="location-actions">
+        <button type="button" className="btn ghost" disabled={Boolean(busy)} onClick={useHere}>
+          {busy === "here" ? "Finding you…" : "Use my current location"}
+        </button>
+        {hasPoint && (
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={Boolean(busy)}
+            onClick={() => {
+              update("locationLat", null);
+              update("locationLng", null);
+              setNote("Save to remove the café's point and turn the check off.");
+            }}
+          >
+            Remove point
+          </button>
+        )}
+        <button type="button" className="btn ghost" disabled={Boolean(busy) || !savedPoint} onClick={test}>
+          {busy === "test" ? "Checking…" : "Test: am I inside?"}
+        </button>
+      </div>
+      <p className="muted small">Stand inside the café when you tap &ldquo;Use my current location&rdquo;, then save.</p>
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 function SettingsTab({ call, onSaved }) {
   const [form, setForm] = useState(null);
   // The settings as last saved, so the missing-details warning describes what guests see now.
@@ -1088,6 +1209,10 @@ function SettingsTab({ call, onSaved }) {
           contactEmail: form.contactEmail,
           contactAddress: form.contactAddress,
           typicalWaitMin: form.typicalWaitMin === "" ? 0 : Number(form.typicalWaitMin),
+          locationLat: form.locationLat ?? null,
+          locationLng: form.locationLng ?? null,
+          locationRadiusM: form.locationRadiusM === "" ? 150 : Number(form.locationRadiusM),
+          locationCheck: form.locationCheck,
           // The current password is required by the server whenever a new one is sent, so a session
           // alone cannot change the credential.
           ...(form.password
@@ -1208,6 +1333,8 @@ function SettingsTab({ call, onSaved }) {
             Guests see &ldquo;usually ready in about this long&rdquo; while they wait. Leave at 0 to show no estimate.
           </small>
         </label>
+
+        <LocationSettings form={form} update={update} saved={savedSettings} call={call} />
 
         <label className="field">
           <span>Change owner password</span>

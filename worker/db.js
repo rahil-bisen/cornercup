@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -297,6 +297,14 @@ export const MIGRATIONS = [
   // One row per addition: its Idempotency-Key (a retry adds nothing twice), the request that wrote it
   // (lease), and the earlier payment as it was (JSON) when an already-paid order was reopened.
   "CREATE TABLE IF NOT EXISTS order_additions (order_id TEXT NOT NULL, cafe_id INTEGER NOT NULL, idempotency_key TEXT NOT NULL, fingerprint TEXT NOT NULL, lease TEXT NOT NULL, add_round INTEGER NOT NULL, added_cents INTEGER NOT NULL, prev_payment TEXT, created_at TEXT NOT NULL, PRIMARY KEY (order_id, idempotency_key), UNIQUE (order_id, add_round))",
+  // Location check (v6). The café's own point and how strict to be; the check stays off until a point
+  // is saved. Orders keep only the verdict and a rounded distance, never the guest's coordinates.
+  "ALTER TABLE cafes ADD COLUMN location_lat REAL",
+  "ALTER TABLE cafes ADD COLUMN location_lng REAL",
+  "ALTER TABLE cafes ADD COLUMN location_radius_m INTEGER NOT NULL DEFAULT 150",
+  "ALTER TABLE cafes ADD COLUMN location_check TEXT NOT NULL DEFAULT 'pay_at_counter_only'",
+  "ALTER TABLE orders ADD COLUMN location_verdict TEXT",
+  "ALTER TABLE orders ADD COLUMN location_distance_m INTEGER",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.
