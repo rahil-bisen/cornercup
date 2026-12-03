@@ -594,3 +594,75 @@ test("a counter cafe opened through an old table link takes a pickup order with 
     await page.unmount();
   }
 });
+
+// --- The cart line: − is the only remove control ---------------------------------------------------
+
+const stepperOf = (page) => page.container.querySelector(".sheet-line .stepper") || page.container.querySelector(".stepper");
+const minusOf = (page) => stepperOf(page).querySelectorAll("button")[0];
+
+async function typeInto(page, input, value) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await page.flush();
+}
+
+test("the order sheet has no Remove link, and − at 3 gives 2 with the cart bar and payload updated", async () => {
+  const page = await mount("/c/minus-c1", { "minus-c1": "counter" });
+  try {
+    const place = await openCheckout(page, "minus-c1");
+    const plus = stepperOf(page).querySelectorAll("button")[1];
+    await page.click(plus);
+    await page.click(plus);
+    assert.equal(stepperOf(page).querySelector("span").textContent, "3");
+    assert.ok(
+      // The swipe gesture's hidden "Remove" (.swipe-remove) stays; the visible link is gone.
+      ![...page.container.querySelectorAll(".sheet-line button:not(.swipe-remove)")].some((b) => b.textContent.trim() === "Remove"),
+      "no Remove link on the line"
+    );
+    assert.equal(minusOf(page).getAttribute("aria-label"), "Remove one MENU-FROM-minus-c1");
+
+    await page.click(minusOf(page));
+    assert.equal(stepperOf(page).querySelector("span").textContent, "2");
+    assert.match(page.container.querySelector(".cart-bar").textContent, /2/);
+    await page.click(place);
+    const body = JSON.parse(page.requests.find((r) => r.method === "POST").body);
+    assert.deepEqual(body.items, [{ itemId: 1, qty: 2 }]);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("− at 1 removes the line and its note; the empty cart is clean and re-adding starts with no note", async () => {
+  const page = await mount("/c/minus-c2", { "minus-c2": "counter" });
+  try {
+    await openCheckout(page, "minus-c2");
+    const addNote = [...page.container.querySelectorAll("button")].find((b) => b.textContent.includes("Add a note"));
+    await page.click(addNote);
+    await typeInto(page, page.container.querySelector(".sheet-line input"), "no sugar");
+    assert.equal(minusOf(page).getAttribute("aria-label"), "Remove MENU-FROM-minus-c2 from order");
+
+    await page.click(minusOf(page));
+    await page.flush();
+    assert.equal(page.container.querySelectorAll(".sheet-line").length, 0, "the line is gone");
+    assert.match(page.text(), /Your order is empty|Removed MENU-FROM-minus-c2/);
+    const saved = Object.keys(localStorage).filter((k) => k.includes("minus-c2"));
+    for (const key of saved) {
+      const value = localStorage.getItem(key);
+      assert.ok(!/"qty":[1-9]/.test(value) && !/"1":1/.test(value), `nothing left in ${key}: ${value}`);
+    }
+    assert.ok(!saved.some((k) => /checkout/i.test(k)), `no checkout key left: ${saved.join(", ")}`);
+
+    // Added again later: no old note comes back.
+    const close = page.container.querySelector('[aria-label="Close order"]');
+    if (close) await page.click(close);
+    await page.click(page.container.querySelector('[aria-label="Add MENU-FROM-minus-c2 to your order"]'));
+    await page.click(page.container.querySelector(".cart-bar"));
+    assert.equal(page.container.querySelector(".sheet-line input"), null, "the note field is closed");
+    assert.doesNotMatch(page.text(), /no sugar/);
+  } finally {
+    await page.unmount();
+  }
+});

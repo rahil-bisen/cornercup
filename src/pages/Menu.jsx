@@ -500,13 +500,13 @@ export default function Menu() {
 
   const setQty = (key, qty) => setCart((current) => setLineQty(current, key, qty));
 
-  // Removing a line (swipe, Remove, or − at one) keeps it for 4 s so Undo can put it back exactly:
+  // Removing a line (swipe, or − at one) keeps it for 4 s so Undo can put it back exactly:
   // same key, quantity, options, note and place in the cart.
   const [removed, setRemoved] = useState(null);
   const removeLine = (line) => {
     const keys = Object.keys(cart);
     if (!cart[line.key]) return;
-    setRemoved({ key: line.key, entry: cart[line.key], index: keys.indexOf(line.key), name: line.item.name, at: Date.now() });
+    setRemoved({ key: line.key, entry: cart[line.key], index: keys.indexOf(line.key), name: line.item.name, note: itemNotes[line.key] || "", at: Date.now() });
     setCart((current) => setLineQty(current, line.key, 0));
   };
   const undoRemove = () => {
@@ -516,8 +516,20 @@ export default function Menu() {
       entries.splice(Math.min(removed.index, entries.length), 0, [removed.key, removed.entry]);
       return Object.fromEntries(entries);
     });
+    if (removed.note) setItemNotes((current) => ({ ...current, [removed.key]: removed.note }));
     setRemoved(null);
   };
+  // A line that left the cart (any − to zero, swipe, or Remove) takes its note with it, so re-adding the
+  // item starts clean. Undo puts the note back from `removed`.
+  useEffect(() => {
+    setItemNotes((current) => {
+      const stale = Object.keys(current).filter((key) => !cart[key]);
+      if (!stale.length) return current;
+      const next = { ...current };
+      for (const key of stale) delete next[key];
+      return next;
+    });
+  }, [cart]);
   useEffect(() => {
     if (!removed) return undefined;
     const timer = setTimeout(() => setRemoved(null), 4000);
