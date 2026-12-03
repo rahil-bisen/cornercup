@@ -2,6 +2,7 @@ import { ensureDb } from "./db.js";
 import { handleApi } from "./api.js";
 import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
+import { isPrerenderedPath } from "./seo-routes.js";
 import site from "../site.json" with { type: "json" };
 
 // One public address: www.<site> answers with a permanent redirect to the same path on the bare host,
@@ -41,6 +42,16 @@ export default {
       }
     }
 
+    // One address per page: "/pricing/" moves permanently to "/pricing", so search engines see one URL.
+    if (url.pathname.length > 1 && url.pathname.endsWith("/") && isPrerenderedPath(url.pathname.slice(0, -1))) {
+      return Response.redirect(`${url.origin}${url.pathname.slice(0, -1)}${url.search}`, 301);
+    }
+    // CornerQR's own pages, built to static HTML with their own titles and tags (scripts/prerender.mjs).
+    if (isPrerenderedPath(url.pathname)) {
+      const page = new Request(new URL(`/p${url.pathname}`, url), request);
+      return withSecurityHeaders(withCaching(await env.ASSETS.fetch(page), url.pathname));
+    }
+
     // A built file is served as itself. An app page is served the app's index.html (the asset binding
     // falls back to it), so the browser can route it. Any other path is a real 404.
     if (isStaticPath(url.pathname)) {
@@ -51,11 +62,24 @@ export default {
       // engines and slow phones see it before any script runs. Every other app page keeps the empty
       // index.html, so a café menu never flashes the marketing page while it loads.
       const page = url.pathname === "/" ? new Request(new URL("/home", url), request) : request;
-      return withSecurityHeaders(withCaching(await env.ASSETS.fetch(page), url.pathname));
+      return withSecurityHeaders(withRobots(withCaching(await env.ASSETS.fetch(page), url.pathname), url.pathname));
     }
     return withSecurityHeaders(notFoundResponse());
   },
 };
+
+// Café pages are thin for search (a menu, a table, an order) and would dilute the site, so they are kept
+// out of the index. A café that wants its own landing page (/c/<slug>) found in search is listed in
+// site.json "indexableCafes"; its menu, table and order pages stay out either way.
+const INDEXABLE_CAFES = new Set(site.indexableCafes || []);
+function withRobots(response, pathname) {
+  const cafe = /^\/c\/([a-z0-9-]+)(\/.*)?$/.exec(pathname);
+  if (!cafe && !pathname.startsWith("/operator")) return response;
+  if (cafe && INDEXABLE_CAFES.has(cafe[1]) && (!cafe[2] || cafe[2] === "/")) return response;
+  const tagged = new Response(response.body, response);
+  tagged.headers.set("x-robots-tag", "noindex");
+  return tagged;
+}
 
 // Vite's bundles and the fonts never change under the same name (bundles are content-hashed), so they
 // are cached for a year. Pages are always revalidated, so a deploy shows up on the next visit.
@@ -63,7 +87,7 @@ function withCaching(response, pathname) {
   if (!response.ok) return response;
   const cacheControl = /^\/(assets|fonts)\//.test(pathname)
     ? "public, max-age=31536000, immutable"
-    : isAppPath(pathname)
+    : isAppPath(pathname) || isPrerenderedPath(pathname)
       ? "no-cache"
       : null;
   if (!cacheControl) return response;

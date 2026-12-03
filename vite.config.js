@@ -6,7 +6,15 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    // scripts/prerender.mjs reads it to link the homepage chunk's stylesheet into dist/home.html.
+    // scripts/prerender.mjs reads it to link each prerendered page's stylesheet and script.
     manifest: true,
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        // The static CornerQR pages (src/seo): their stylesheet, and the free generator's own script.
+        seo: "src/seo/styles.js",
+        tool: "src/seo/tool.js",
+      },
+    },
   },
 });

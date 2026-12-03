@@ -117,6 +117,16 @@ const PAGES = {
   },
 };
 
+const CONTACT_DESCRIPTION =
+  "Contact CornerQR by email, phone or WhatsApp to set up QR code ordering at your café. We reply within one working day.";
+
+// Each page's title and description as the prerendered HTML carries them (scripts/prerender.mjs), the
+// same ones Shell sets when the page is opened inside the app.
+export const INFO_META = [
+  ...Object.entries(PAGES).map(([page, p]) => ({ page, title: `${p.title} · ${COMPANY.name}`, description: p.description })),
+  { page: "contact", title: `Contact us · ${COMPANY.name}`, description: CONTACT_DESCRIPTION },
+];
+
 function Shell({ title, description, path, lede, children }) {
   useEffect(() => {
     setPageMeta({ title: `${title} · ${COMPANY.name}`, description, path });
@@ -156,7 +166,7 @@ export function ContactPage() {
   return (
     <Shell
       title="Contact us"
-      description="Contact CornerQR by email, phone or WhatsApp to set up QR code ordering at your café. We reply within one working day."
+      description={CONTACT_DESCRIPTION}
       path="/contact"
       lede="We reply to every message, usually within one working day.">
       <div className="cq-contactgrid">

@@ -27,9 +27,9 @@ import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "
 // Every effect on this page is listed in ANIMATION.md.
 
 // Same as index.html, so coming back here from another page restores the homepage's own.
-const HOME_TITLE = "CornerQR – QR code ordering for cafés in India";
-const HOME_DESCRIPTION =
-  "CornerQR lets guests scan a QR code, order from their phone and pay with UPI. Orders land on your kitchen screen. Free pilot for your first café.";
+export const HOME_TITLE = "CornerQR – QR Code Menu & Ordering for Cafés in India | UPI Payments";
+export const HOME_DESCRIPTION =
+  "QR code menu and digital menu for cafés & restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. Free pilot.";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
 const DEMO_MENU_PATH = "/c/counter-cafe/menu"; // the live demo café guests can try
@@ -64,12 +64,15 @@ const FEATURES = [
   ["Order tracking for guests", "Guests follow their order on their own phone and see when it is ready, so the counter stays calm."],
   ["Your café, your link", "Each café gets its own page, owner login and QR pack. Print them and you are live."],
 ];
-const FAQS = [
-  ["Do my guests need to install an app?", "No. They scan the QR code and the menu opens in their phone browser."],
-  ["How do I get paid?", "Online payments are by UPI, processed by Cashfree Payments, which settles the money to your bank account. Guests can also choose to pay at the counter."],
-  ["Does it work for counter pickup as well as tables?", "Yes. Choose table service with a QR code per table, or counter pickup with one QR code and a pickup number that resets daily."],
+// Also published as FAQPage structured data in the prerendered homepage (scripts/prerender.mjs).
+export const FAQS = [
+  ["How much does a QR code menu cost in India?", `Free tools can make a view-only QR menu that shows prices but takes no orders. CornerQR, which takes orders and UPI payments, costs ${COMPANY.price} per café per month after a free first month, with no commission on orders. You can cancel at any time before the next renewal.`],
+  ["Can customers pay with UPI from the QR menu?", "Yes. Guests pay from the same screen with any UPI app, processed by Cashfree Payments, which settles the money to your bank account. An order counts as paid only once the payment is confirmed. Guests can also choose to pay at the counter."],
+  ["Do customers need an app?", "No. They scan the QR code with their phone camera and the menu opens in the phone's browser. Nothing to download, no sign-up."],
+  ["Can I change prices on my digital menu anytime?", "Yes. Edit a price, add an item or mark something sold out from your phone or laptop, and every table sees the change at once. The printed QR codes stay the same."],
+  ["Does it work for small cafés and tea stalls?", "Yes. A small café or tea stall can use one QR code at the counter with pickup numbers that reset every day, and run the order board on the owner's phone. There is no hardware to buy."],
+  ["Does it work for counter pickup as well as tables?", "Yes. Choose table service with a QR code per table, or counter pickup with one QR code and a daily pickup number."],
   ["Can I run more than one café?", "Yes. Each café has its own menu, owner login and QR codes."],
-  ["What does CornerQR cost?", `${COMPANY.price} per café per month in Indian rupees, after a free first month. You can cancel at any time before the next renewal.`],
   ["Can I try it before paying?", "Yes. The first month is a free pilot, and we set up your menu for you."],
 ];
 
@@ -272,8 +275,9 @@ function Hero({ mode, setMode }) {
               <span className="cq-word cq-w1">Scan.</span> <span className="cq-word cq-w2">Order.</span>{" "}
               <span className="cq-word cq-w3">Pay.</span> <RotatingWord />
             </h1>
+            <p className="cq-kw cq-fu cq-d3">QR code menu and ordering system for cafés and restaurants in India</p>
             <p className="cq-lede cq-fu cq-d3">
-              CornerQR puts your menu on every table. Guests scan a QR code, order from their phone and pay with UPI. The order lands straight on your kitchen screen. No app to install, no waiting for a waiter.
+              CornerQR turns your menu into a digital menu on every table. Guests scan the QR code menu, order from their phone and pay with UPI. The order lands straight on your kitchen screen. No app to install, no waiting for a waiter.
             </p>
             <div className="cq-cta cq-fu cq-d4">
               <MotionLink href={DEMO_MENU_PATH} className="cq-btn cq-btn-accent" primary magnetic={tryMagnet}>Try the demo menu</MotionLink>
@@ -322,7 +326,7 @@ function HowItWorks() {
   const enter = moved ? slideIn : {};
   return (
     <section id="how" ref={ref} className={mounted ? "cq-wrap cq-sec cq-story armed" : "cq-wrap cq-sec cq-story"}>
-      <Reveal as="h2" className="cq-h cq-h2">How it works</Reveal>
+      <Reveal as="h2" className="cq-h cq-h2">How the digital menu works</Reveal>
       <div className="cq-storygrid">
         <div className="cq-storyside" aria-hidden="true">
           <div className="cq-storynum">
@@ -354,27 +358,18 @@ function HowItWorks() {
   );
 }
 
-function FaqItem({ q, a, open, onToggle }) {
-  const grow = useEnter({ height: 0, opacity: 0 }, { height: "auto", opacity: 1 });
+// Every answer is in the HTML (search engines read it, and it matches the FAQPage data); a closed one
+// is folded away by CSS, which also animates it open.
+function FaqItem({ id, q, a, open, onToggle }) {
   return (
     <div className="cq-qa">
-      <button type="button" aria-expanded={open} onClick={onToggle}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}>
         <span>{q}</span>
         <span aria-hidden="true" className={open ? "cq-plus cq-plus-open" : "cq-plus"}>+</span>
       </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <m.div
-            key="a"
-            className="cq-answer"
-            {...grow}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", visualDuration: 0.3, bounce: 0 }}
-          >
-            <p>{a}</p>
-          </m.div>
-        )}
-      </AnimatePresence>
+      <div id={id} className={open ? "cq-answer open" : "cq-answer"} aria-hidden={!open}>
+        <div><p>{a}</p></div>
+      </div>
     </div>
   );
 }
@@ -432,11 +427,11 @@ export default function Home() {
         <Reveal group className="cq-split">
           <div>
             <Item as="p" className="cq-eyebrow cq-accent">What is CornerQR</Item>
-            <Item as="h2" className="cq-h cq-h2">A QR menu that takes <DrawUnderline>orders</DrawUnderline>, not just shows a menu</Item>
+            <Item as="h2" className="cq-h cq-h2">A QR code menu that takes <DrawUnderline>orders</DrawUnderline>, not just shows a menu</Item>
           </div>
           <div className="cq-prose">
-            <Item as="p">Most QR menus are a PDF. CornerQR is a full ordering system for cafés. Your guests browse a live menu, add items to a cart, and pay online or at the counter. You see each order the moment it is placed, with an order number, and move it from new to preparing to ready.</Item>
-            <Item as="p">It works for table service and for counter pickup. One café or many, each with its own menu, its own owner login and its own QR codes.</Item>
+            <Item as="p">Most QR menus are a PDF. CornerQR is a full <a className="cq-inline" href="/qr-ordering-system">QR ordering system</a> for cafés. Your guests browse a live <a className="cq-inline" href="/digital-menu">digital menu</a>, add items to a cart, and pay online or at the counter. You see each order the moment it is placed, with an order number, and move it from new to preparing to ready on the <a className="cq-inline" href="/kitchen-display">kitchen screen</a>.</Item>
+            <Item as="p">It works for table service and for counter pickup. One café or many, each with its own menu, its own owner login and its own QR codes. <a className="cq-inline" href="/qr-code-menu">More about the QR code menu</a>.</Item>
           </div>
         </Reveal>
       </section>
@@ -501,7 +496,7 @@ export default function Home() {
         <div className="cq-wrap cq-bandin">
           <Reveal group>
             <Item as="p" className="cq-eyebrow cq-accent">Built for cafés</Item>
-            <Item as="h2" className="cq-h cq-h2">Everything a <DrawUnderline>busy</DrawUnderline> counter needs</Item>
+            <Item as="h2" className="cq-h cq-h2">QR ordering with everything a <DrawUnderline>busy</DrawUnderline> counter needs</Item>
           </Reveal>
           <Reveal group className="cq-feats">
             {FEATURES.map(([t, d]) => (
@@ -530,7 +525,7 @@ export default function Home() {
         <Reveal group>
           <Item as="p" className="cq-eyebrow cq-accent">Pricing</Item>
           <Item as="h2" className="cq-h cq-h2">Start <DrawUnderline>free</DrawUnderline>, pay when it works for you</Item>
-          <Item as="p" className="cq-sub">CornerQR charges cafés a flat monthly subscription for the software. Prices are in Indian rupees.</Item>
+          <Item as="p" className="cq-sub">CornerQR charges cafés a flat monthly subscription for the software, with no commission on orders. Prices are in Indian rupees. <a className="cq-inline" href="/pricing">See full pricing</a>.</Item>
         </Reveal>
         <Reveal group className="cq-plans">
           <Item className="cq-plan cq-dark">
@@ -551,9 +546,9 @@ export default function Home() {
       </section>
 
       <section className="cq-wrap cq-faq">
-        <Reveal as="h2" className="cq-h cq-h2s">Questions cafés ask</Reveal>
+        <Reveal as="h2" className="cq-h cq-h2s">Questions cafés ask about QR menus</Reveal>
         {FAQS.map(([q, a], i) => (
-          <FaqItem key={q} q={q} a={a} open={faq === i} onToggle={() => setFaq(faq === i ? -1 : i)} />
+          <FaqItem key={q} id={`faq-${i}`} q={q} a={a} open={faq === i} onToggle={() => setFaq(faq === i ? -1 : i)} />
         ))}
       </section>
 

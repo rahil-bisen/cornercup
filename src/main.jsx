@@ -63,9 +63,11 @@ function RouteFade() {
 
 // One deployment serves every café: everything a guest or an owner can touch lives under /c/:slug,
 // and the only deployment-wide screen is the operator console that creates them.
-// `PrerenderedHome` is the homepage module, already loaded, when the bare domain was served as static HTML
-// (scripts/prerender.mjs): the "/" route then renders it directly so React can take over that markup.
-function App({ home: PrerenderedHome = null }) {
+// `prerendered` is the page already in the HTML (scripts/prerender.mjs renders the homepage and the
+// company pages): its route renders that element directly, with no loading fallback, so React can take
+// over the existing markup instead of replacing it.
+function App({ prerendered = null }) {
+  const pre = (path, element) => (prerendered && prerendered.path === path ? prerendered.element : element);
   return (
   <React.StrictMode>
     <BrowserRouter>
@@ -75,34 +77,33 @@ function App({ home: PrerenderedHome = null }) {
       <Routes>
         <Route
           path="/"
-          element={
-            PrerenderedHome ? (
-              <PrerenderedHome />
-            ) : (
-              <StaffScreen>
-                <Home />
-              </StaffScreen>
-            )
-          }
+          element={pre(
+            "/",
+            <StaffScreen>
+              <Home />
+            </StaffScreen>
+          )}
         />
         {["about", "terms", "privacy", "refund-policy"].map((page) => (
           <Route
             key={page}
             path={`/${page}`}
-            element={
+            element={pre(
+              `/${page}`,
               <StaffScreen>
                 <InfoPage page={page} />
               </StaffScreen>
-            }
+            )}
           />
         ))}
         <Route
           path="/contact"
-          element={
+          element={pre(
+            "/contact",
             <StaffScreen>
               <ContactPage />
             </StaffScreen>
-          }
+          )}
         />
         <Route
           path="/operator"
@@ -146,11 +147,21 @@ function App({ home: PrerenderedHome = null }) {
   );
 }
 
-// The bare domain arrives with the homepage already rendered in #root: load that page, then hydrate the
-// existing markup instead of replacing it. Every other page starts from the empty shell as before.
+// Pages that arrive already rendered in #root (the homepage and the company pages): load that page's
+// module, then hydrate the existing markup instead of replacing it. Every other page starts from the
+// empty shell as before.
+const PRERENDERED = {
+  "/": () => import("./pages/Home.jsx").then((m) => <m.default />),
+  "/about": () => import("./pages/Info.jsx").then((m) => <m.InfoPage page="about" />),
+  "/terms": () => import("./pages/Info.jsx").then((m) => <m.InfoPage page="terms" />),
+  "/privacy": () => import("./pages/Info.jsx").then((m) => <m.InfoPage page="privacy" />),
+  "/refund-policy": () => import("./pages/Info.jsx").then((m) => <m.InfoPage page="refund-policy" />),
+  "/contact": () => import("./pages/Info.jsx").then((m) => <m.ContactPage />),
+};
 const rootElement = document.getElementById("root");
-if (window.location.pathname === "/" && rootElement.firstElementChild) {
-  import("./pages/Home.jsx").then(({ default: HomePage }) => hydrateRoot(rootElement, <App home={HomePage} />));
+const path = window.location.pathname;
+if (PRERENDERED[path] && rootElement.firstElementChild) {
+  PRERENDERED[path]().then((element) => hydrateRoot(rootElement, <App prerendered={{ path, element }} />));
 } else {
   createRoot(rootElement).render(<App />);
 }

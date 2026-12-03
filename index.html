@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>CornerQR – QR code ordering for cafés in India</title>
-    <meta name="description" content="CornerQR lets guests scan a QR code, order from their phone and pay with UPI. Orders land on your kitchen screen. Free pilot for your first café." />
+    <title>CornerQR – QR Code Menu &amp; Ordering for Cafés in India | UPI Payments</title>
+    <meta name="description" content="QR code menu and digital menu for cafés &amp; restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. Free pilot." />
     <link rel="canonical" href="https://cornerqr.in/" />
     <meta name="robots" content="index,follow" />
-    <meta property="og:title" content="CornerQR – QR code ordering for cafés in India" />
-    <meta property="og:description" content="CornerQR lets guests scan a QR code, order from their phone and pay with UPI. Orders land on your kitchen screen. Free pilot for your first café." />
+    <meta property="og:title" content="CornerQR – QR Code Menu &amp; Ordering for Cafés in India | UPI Payments" />
+    <meta property="og:description" content="QR code menu and digital menu for cafés &amp; restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. Free pilot." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://cornerqr.in/" />
     <meta property="og:site_name" content="CornerQR" />
     <meta property="og:image" content="https://cornerqr.in/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_IN" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#241814" />
     <!-- The app is designed light-only; this stops a phone in dark mode from half-darkening its form
@@ -47,19 +48,26 @@
             }
           },
           {
+            "@type": "WebSite",
+            "@id": "https://cornerqr.in/#website",
+            "name": "CornerQR",
+            "url": "https://cornerqr.in/",
+            "inLanguage": "en-IN",
+            "publisher": { "@id": "https://cornerqr.in/#organization" }
+          },
+          {
             "@type": "SoftwareApplication",
+            "@id": "https://cornerqr.in/#software",
             "name": "CornerQR",
             "url": "https://cornerqr.in/",
             "applicationCategory": "BusinessApplication",
             "operatingSystem": "Web",
-            "description": "QR code menu, ordering and payments for cafés: guests scan, order and pay with UPI, and orders land on the café's kitchen screen.",
+            "description": "QR code menu, ordering and UPI payments for cafés and restaurants in India: guests scan, order and pay from their phone, and orders land on the café's kitchen screen.",
             "publisher": { "@id": "https://cornerqr.in/#organization" },
-            "offers": {
-              "@type": "Offer",
-              "price": "299",
-              "priceCurrency": "INR",
-              "description": "Per café, per month, after a free first month"
-            }
+            "offers": [
+              { "@type": "Offer", "name": "Free pilot", "price": "0", "priceCurrency": "INR", "description": "The first month for your café, free" },
+              { "@type": "Offer", "name": "Monthly plan", "price": "299", "priceCurrency": "INR", "description": "Per café, per month, after the free first month" }
+            ]
           }
         ]
       }

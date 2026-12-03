@@ -1,4 +1,6 @@
 {
   "siteUrl": "https://cornerqr.in",
-  "note": "The one public address of Corner Cup, for every café. The Worker redirects www to it, and the QR packs (scripts/demo-qr-pack.mjs) link to it. Staging keeps its own workers.dev address (wrangler.staging.jsonc)."
+  "note": "The one public address of Corner Cup, for every café. The Worker redirects www to it, and the QR packs (scripts/demo-qr-pack.mjs) link to it. Staging keeps its own workers.dev address (wrangler.staging.jsonc).",
+  "indexableCafes": [],
+  "indexableCafesNote": "Café slugs whose landing page (/c/<slug>) may appear in search. Every other café page is sent with X-Robots-Tag: noindex (worker/index.js)."
 }

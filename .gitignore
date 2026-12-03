@@ -27,3 +27,4 @@ corner-cup-*.zip
 # Live database exports made before a deploy (DEMO_DEPLOYMENT.md step 2): customer data and password hashes.
 backups/
 dist-ssr/
+tests/.tmp-seo/
