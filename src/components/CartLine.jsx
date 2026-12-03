@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { m, useReducedMotion } from "motion/react";
 import { money } from "../lib/money.js";
+import { MAX_QTY, canAdd } from "../lib/cartLines.js";
 import { optionsSummary, problemText } from "../lib/cartLines.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { SNAPPY } from "../lib/motionRoot.jsx";
@@ -121,7 +122,13 @@ export default function CartLine({ line, isNew, note, noteOpen, onOpenNote, onCl
               −
             </button>
             <span aria-live="polite">{line.qty}</span>
-            <button type="button" onClick={() => onQty(id, line.qty + 1)} aria-label={`Add one ${name}`}>
+            <button
+              type="button"
+              onClick={() => onQty(id, line.qty + 1)}
+              disabled={!canAdd(line.item, line.qty)}
+              aria-disabled={canAdd(line.item, line.qty) ? undefined : "true"}
+              aria-label={canAdd(line.item, line.qty) ? `Add one ${name}` : `Maximum of ${MAX_QTY} reached for ${name}`}
+            >
               +
             </button>
           </div>

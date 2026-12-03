@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { m, useReducedMotion } from "motion/react";
 import { money } from "../lib/money.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
-import { choiceProblem, defaultOptionIds, unitPrice } from "../lib/cartLines.js";
+import { MAX_QTY, choiceProblem, defaultOptionIds, unitPrice } from "../lib/cartLines.js";
 import { SNAPPY, SPRING, useEnter } from "../lib/motionRoot.jsx";
 import Roll from "./motion/Roll.jsx";
 
@@ -227,7 +227,7 @@ export default function CustomiseSheet({ item, groups, initial, editing = false,
               −
             </button>
             <span aria-live="polite">{qty}</span>
-            <button type="button" onClick={() => setQty((n) => Math.min(20, n + 1))} disabled={qty >= 20} aria-label="One more">
+            <button type="button" onClick={() => setQty((n) => Math.min(MAX_QTY, n + 1))} disabled={qty >= MAX_QTY} aria-label="One more">
               +
             </button>
           </div>
