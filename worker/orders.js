@@ -21,6 +21,9 @@ export function lineKey(itemId, optionIds = []) {
   return ids.length ? `${Number(itemId)}:${ids.join(".")}` : String(Number(itemId));
 }
 
+// Most of one line a checkout can carry; the menu's MAX_QTY (src/lib/cartLines.js) is the same number.
+export const MAX_LINE_QTY = 20;
+
 export function normalizeCheckoutBody(body, { counter }) {
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length === 0) return { error: "empty" };
@@ -43,7 +46,7 @@ export function normalizeCheckoutBody(body, { counter }) {
     if (optionIds.some((id) => !Number.isInteger(id) || id < 1)) return { error: "item" };
     const key = lineKey(itemId, optionIds);
     const line = byKey.get(key) || { key, itemId, optionIds, qty: 0, note: "" };
-    line.qty = Math.min(20, line.qty + qty);
+    line.qty = Math.min(MAX_LINE_QTY, line.qty + qty);
     const note = String(item.note || "").replace(/\s+/g, " ").trim().slice(0, ITEM_NOTE_MAX);
     if (note) line.note = (line.note ? `${line.note}; ${note}` : note).slice(0, ITEM_NOTE_MAX);
     byKey.set(key, line);

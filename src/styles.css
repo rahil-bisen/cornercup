@@ -4967,3 +4967,17 @@ select,
   text-transform: uppercase;
   color: var(--accent-dark);
 }
+
+/* At an item's limit the + adds nothing, and looks it. */
+.qty-add:disabled,
+.stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.qty-max {
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
