@@ -1,0 +1,98 @@
+/* Coffee-filling cart bar (CoffeeCartBar.jsx). --lvl is 0..1, set from the item count. */
+.cart-bar.ccb {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 0;
+  background: rgba(255, 250, 243, .96);
+  color: var(--ink, #241711);
+  box-shadow: 0 16px 30px -14px rgba(36, 24, 20, .45), inset 0 0 0 1.5px rgba(36, 23, 17, .7);
+  animation: ccb-float 3.4s ease-in-out infinite alternate;
+}
+@keyframes ccb-float {
+  from { transform: translateY(0); box-shadow: 0 16px 30px -14px rgba(36, 24, 20, .45), inset 0 0 0 1.5px rgba(36, 23, 17, .7); }
+  to { transform: translateY(-4px); box-shadow: 0 22px 34px -16px rgba(36, 24, 20, .35), inset 0 0 0 1.5px rgba(36, 23, 17, .7); }
+}
+.ccb-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 18px;
+}
+.ccb .cart-label { opacity: 1; }
+
+/* the liquid: rises to --lvl with a little overshoot, like pouring */
+.ccb-liquid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: translateY(calc((1 - var(--lvl)) * 100%));
+  transition: transform .9s cubic-bezier(.2, 1.3, .4, 1);
+}
+/* constant gentle bobbing so it never looks frozen */
+.ccb-bob {
+  position: absolute;
+  inset: 0 0 -6px;
+  background: linear-gradient(rgba(196, 136, 82, .34), rgba(150, 92, 50, .46));
+  animation: ccb-bob 2.8s ease-in-out infinite alternate;
+}
+@keyframes ccb-bob { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
+
+/* wavy surface: a front wave and a fainter back wave moving the other way */
+.ccb-wave {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: 200%;
+  height: 8px;
+  margin-bottom: -.5px;
+  fill: rgba(196, 136, 82, .34);
+  animation: ccb-flow 3s linear infinite;
+}
+.ccb-back {
+  height: 10px;
+  fill: rgba(196, 136, 82, .18);
+  animation-duration: 4.6s;
+  animation-direction: reverse;
+}
+@keyframes ccb-flow { to { transform: translateX(-50%); } }
+
+/* slosh on every add/remove */
+.ccb-slosh {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 0;
+  animation: ccb-slosh 1s ease-out;
+}
+@keyframes ccb-slosh {
+  0% { transform: scaleY(1.04) skewY(-2.5deg); }
+  35% { transform: skewY(1.8deg); }
+  70% { transform: skewY(-.6deg); }
+  100% { transform: none; }
+}
+/* bubbles rise when the count changes */
+.ccb-slosh i {
+  position: absolute;
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 240, 220, .8);
+  opacity: 0;
+  animation: ccb-bubble 1s ease-out forwards;
+}
+.ccb-slosh i:nth-of-type(1) { left: 22%; }
+.ccb-slosh i:nth-of-type(2) { left: 52%; width: 4px; height: 4px; animation-delay: .14s; }
+.ccb-slosh i:nth-of-type(3) { left: 76%; animation-delay: .26s; }
+@keyframes ccb-bubble {
+  0% { opacity: 0; transform: translateY(14px); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-bar.ccb, .ccb-bob, .ccb-wave, .ccb-slosh, .ccb-slosh i { animation: none; }
+  .ccb-liquid { transition: none; }
+}

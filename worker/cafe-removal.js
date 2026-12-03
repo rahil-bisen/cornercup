@@ -20,6 +20,9 @@ export const CAFE_RATE_LIMIT_PREFIXES = [
   "pay:cashfree",
   "payclaim:cashfree",
   "ownerstart",
+  "loyaltycard",
+  "loyaltycode",
+  "loyaltyusual",
   "ownerclaim",
 ];
 
@@ -101,6 +104,14 @@ export function deleteStatements(env, { cafeId, now, subject, detail, csrfKeyHas
     env.DB.prepare("DELETE FROM owner_totp_recovery WHERE cafe_id = ?").bind(id),
     env.DB.prepare("DELETE FROM owner_totp_challenges WHERE cafe_id = ?").bind(id),
     env.DB.prepare("DELETE FROM provider_revocations WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM loyalty_settings WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM customers WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM order_customer WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM stamp_events WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM winback_codes WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM item_option_groups WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM options WHERE cafe_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM option_groups WHERE cafe_id = ?").bind(id),
   ];
   for (const hash of csrfKeyHashes) {
     statements.push(env.DB.prepare("DELETE FROM csrf_tokens WHERE operator_key_hash = ?").bind(hash));

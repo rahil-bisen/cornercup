@@ -42,6 +42,8 @@
   "observability": {
     "enabled": true
   },
+  // Win-back list, daily at 06:00 IST.
+  "triggers": { "crons": ["30 0 * * *"] },
   // `wrangler deploy` turns every name listed here into an "inherit" binding, and Cloudflare rejects
   // the whole upload if any of them is not set on the deployed Worker. So this list holds only the
   // secrets a Cloudflare deployment cannot run without. Optional secrets (two-factor, WorkOS,

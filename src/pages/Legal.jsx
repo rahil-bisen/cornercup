@@ -36,8 +36,11 @@ function contactParts(details) {
 
 // `online` is true only when this café has a live payment gateway. Without one, money is taken in
 // person, so these pages must not describe a gateway the guest will never see.
-function pagesFor(details, online) {
+// `loyalty` is the café's stamp card / WhatsApp offers switch from the config: when either is on, the
+// guest's mobile number is kept by the café, and the privacy policy says so.
+function pagesFor(details, online, loyalty = null) {
   const { name, address, phone, email } = details;
+  const members = Boolean(loyalty && (loyalty.enabled || loyalty.offers));
   return {
     about: {
       title: "About us",
@@ -169,12 +172,39 @@ function pagesFor(details, online) {
           </p>
           <h2>What we do not collect</h2>
           <p>
-            We do not ask for your name, email, phone number or address to place an order, and we never
+            We do not ask for your name, email, {members ? "" : "phone number "}or address to place an order, and we never
             receive your UPI PIN.
-            {online
+            {online && !members
               ? " Your UPI PIN stays with your UPI app and your bank. To pay online, you give a mobile number, which we pass to Cashfree Payments for that payment (under its own privacy policy) and do not keep on our servers. To speed up later payments, it is stored only on your device, and you can change it at any time on the payment screen."
               : ""}
+            {online && members
+              ? " Your UPI PIN stays with your UPI app and your bank. To pay online, you give a mobile number, which we pass to Cashfree Payments for that payment (under its own privacy policy). It is also saved on your device to speed up later payments, and kept by us for the stamp card described below."
+              : ""}
           </p>
+          {members && (
+            <>
+              <h2>Stamp card{loyalty.offers ? " and WhatsApp offers" : ""}</h2>
+              <p>
+                <strong>What we store:</strong> your 10-digit mobile number (given when you pay online, or added in the cart),
+                which of your orders it was used for, the stamps and rewards on your card
+                {loyalty.offers ? ", and whether and when you agreed to or declined WhatsApp offers" : ""}.
+              </p>
+              <p>
+                <strong>Why:</strong> only to run {name}&apos;s stamp card
+                {loyalty.offers ? " and, if you ticked “Send me offers”, to send you the occasional offer on WhatsApp" : ""}.
+                Your number is used by {name} alone: it is never shared with other cafés, sold, or shown in full on any
+                screen. {loyalty.offers ? "Every offer says “Reply STOP to opt out”, and we stop as soon as you do." : ""}
+              </p>
+              <p>
+                <strong>How long:</strong> stamps expire after the time shown on your card. Your number and card history are
+                kept until you ask us to delete them, or until {name} stops using CornerQR.
+              </p>
+              <p>
+                <strong>Deletion:</strong> {reachUs(details, { lead: "Call", writeLead: "write to" })}, and we will delete your number,
+                your stamps and your offer history.
+              </p>
+            </>
+          )}
           <h2>Payments</h2>
           {online ? (
             <p>
@@ -253,7 +283,7 @@ export default function Legal({ page: fixedPage }) {
   const page = fixedPage || params.legal;
   const { config, error } = useSiteConfigState();
   const details = businessDetails(config);
-  const pages = pagesFor(details, gatewayEnabled(config));
+  const pages = pagesFor(details, gatewayEnabled(config), config && config.loyalty);
   useCafeTitle(config, pages[page] ? pages[page].title : "", isCafeNotFound(error));
   if (!pages[page]) return <Navigate to={cafePath("")} replace />;
   const content = pages[page];

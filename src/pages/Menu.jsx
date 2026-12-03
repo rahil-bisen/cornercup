@@ -21,6 +21,11 @@ import {
   readCheckout,
 } from "../lib/checkout.js";
 import { flyToCart } from "../lib/flyToCart.js";
+import CoffeeCartBar from "../components/CoffeeCartBar.jsx";
+import { addToCart, itemGroups, lineKey, migrateCart, replaceLine, resolveLines, setLineQty } from "../lib/cartLines.js";
+import UsualCard from "../components/UsualCard.jsx";
+import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
+import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
 
 export default function Menu() {
   const { tableId: routeTable } = useParams();
@@ -68,7 +73,8 @@ export default function Menu() {
     });
   const [sheetOpen, setSheetOpen] = useState(false);
   const [note, setNote] = useState("");
-  // A note per dish ("less sugar"), keyed by item id. Only lines still in the cart are sent.
+  // A note per cart line ("less sugar"), keyed by line key (a plain item's key is its id, as before).
+  // Only lines still in the cart are sent.
   const [itemNotes, setItemNotes] = useState({});
   const setItemNote = (itemId, value) =>
     setItemNotes((current) => {
@@ -314,29 +320,98 @@ export default function Menu() {
     });
     return map;
   }, [data]);
+  const groupsById = useMemo(() => new Map(((data && data.optionGroups) || []).map((group) => [group.id, group])), [data]);
 
-  const lines = useMemo(
-    () =>
-      Object.entries(cart)
-        .filter(([, qty]) => qty > 0)
-        .map(([id, qty]) => ({ item: itemsById.get(Number(id)), qty }))
-        .filter((line) => line.item && line.item.available),
-    [cart, itemsById]
-  );
+  const lines = useMemo(() => resolveLines(cart, itemsById, groupsById), [cart, itemsById, groupsById]);
+  // A card shows how many of its item are in the cart, across every variation.
+  const qtyByItem = useMemo(() => {
+    const map = new Map();
+    for (const line of lines) map.set(line.item.id, (map.get(line.item.id) || 0) + line.qty);
+    return map;
+  }, [lines]);
+
+  // The customise sheet: { item, editKey (a cart line being changed) or null, initial choice }.
+  const [customising, setCustomising] = useState(null);
+  const [reopenCart, setReopenCart] = useState(false);
 
   const itemCount = lines.reduce((sum, line) => sum + line.qty, 0);
   // The sheet (and its animation code) downloads with the first item added, well before it can be
   // opened, and then stays mounted so it can slide closed.
   const sheetUsed = useRef(false);
   if (itemCount > 0 || sheetOpen) sheetUsed.current = true;
-  const total = lines.reduce((sum, line) => sum + line.item.priceCents * line.qty, 0);
+  const total = lines.reduce((sum, line) => sum + line.unitCents * line.qty, 0);
+
+  // Stamp card and offers. The number saved for UPI payments on this device is the member's number;
+  // without one, a counter order can add it in the cart. The server re-checks everything.
+  const loyaltyOn = Boolean(config && config.loyalty && (config.loyalty.enabled || config.loyalty.offers));
+  const [savedPhone, setSavedPhone] = useState(() => readSavedPhone());
+  const [card, setCard] = useState(null);
+  const [howOpen, setHowOpen] = useState(false);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [useReward, setUseReward] = useState(false);
+  const [typedOffer, setTypedOffer] = useState(null);
+  const [optIn, setOptIn] = useState(false);
+  useEffect(() => {
+    if (!loyaltyOn || !savedPhone) return undefined;
+    let live = true;
+    api("/api/loyalty/card", { method: "POST", body: JSON.stringify({ phone: savedPhone }) })
+      .then((reply) => live && setCard(reply.card))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [loyaltyOn, savedPhone]);
+  const loyaltyPhone = loyaltyOn ? savedPhone || cleanMobile(phoneInput) : null;
+  const autoOffer = card && card.offer && !useReward && !typedOffer ? card.offer : null;
+  const discountLines = loyaltyOn
+    ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer || autoOffer, subtotalCents: total })
+    : [];
+  const cartTotal = total + discountLines.reduce((sum, line) => sum + line.priceCents, 0);
 
   // The item most recently added from the menu, for its "+1" (n changes on every tap).
   const [lastAdd, setLastAdd] = useState({ id: null, n: 0 });
   const addOne = (itemId) => {
-    setQty(itemId, (cart[itemId] || 0) + 1);
+    setCart((current) => addToCart(current, itemId, [], 1));
     setLastAdd((cur) => ({ id: itemId, n: cur.n + 1 }));
   };
+  const customisable = (item) => Boolean(item && item.groupIds && item.groupIds.length && itemGroups(item, groupsById).length);
+  const openCustomise = (item, initial = null, editKey = null) => setCustomising({ item, initial, editKey });
+  // From the customise sheet: a new line (merging with an identical one), or an edited line.
+  const saveCustomised = ({ optionIds, qty, note }, button) => {
+    const { item, editKey } = customising;
+    const key = lineKey(item.id, optionIds);
+    setCart((current) => (editKey ? replaceLine(current, editKey, item.id, optionIds, qty) : addToCart(current, item.id, optionIds, qty)));
+    setItemNotes((current) => {
+      const next = { ...current };
+      if (editKey && editKey !== key) delete next[editKey];
+      if (note) next[key] = note;
+      else if (editKey) delete next[key];
+      return next;
+    });
+    if (!editKey) {
+      setLastAdd((cur) => ({ id: item.id, n: cur.n + 1 }));
+      if (button) flyToCart(button);
+    }
+    setCustomising(null);
+    if (editKey) setReopenCart(true);
+  };
+  const closeCustomise = () => {
+    const wasEdit = customising && customising.editKey;
+    setCustomising(null);
+    if (wasEdit) setReopenCart(true);
+  };
+  // Tapping a cart line: the cart closes and the sheet opens on that line; saving brings the cart back.
+  const editLine = (key) => {
+    const line = lines.find((l) => l.key === key);
+    if (!line) return;
+    setSheetOpen(false);
+    openCustomise(line.item, { optionIds: line.optionIds, qty: line.qty, note: itemNotes[key] || "" }, key);
+  };
+  useEffect(() => {
+    if (!reopenCart) return;
+    setReopenCart(false);
+    if (lines.length) setSheetOpen(true);
+  }, [reopenCart, lines.length]);
   const reduceMotion = useReducedMotion();
   const tap = reduceMotion ? INSTANT : SNAPPY;
   const barIn = useEnter({ y: "110%" }, { y: 0 });
@@ -346,16 +421,26 @@ export default function Menu() {
   const handlers = useRef(null);
   handlers.current = {
     add: (itemId, button) => {
+      const item = itemsById.get(itemId);
+      if (customisable(item)) {
+        openCustomise(item);
+        return;
+      }
       addOne(itemId);
       flyToCart(button);
     },
-    setQty: (itemId, qty) => setQty(itemId, qty),
+    // The card's minus: one fewer of the plain line, or of the item's most recently added variation.
+    minus: (itemId) => {
+      const keys = Object.keys(cart).filter((key) => cart[key].itemId === itemId);
+      const key = keys.includes(String(itemId)) ? String(itemId) : keys[keys.length - 1];
+      if (key) setQty(key, cart[key].qty - 1);
+    },
     broken: (src) => markImageBroken(src),
   };
   const actions = useMemo(
     () => ({
       add: (itemId, button) => handlers.current.add(itemId, button),
-      setQty: (itemId, qty) => handlers.current.setQty(itemId, qty),
+      minus: (itemId) => handlers.current.minus(itemId),
       broken: (src) => handlers.current.broken(src),
     }),
     []
@@ -399,14 +484,39 @@ export default function Menu() {
   }, [filtering]);
   useEffect(() => () => entry.current.observer && entry.current.observer.disconnect(), []);
 
-  const setQty = (itemId, qty) => {
-    setCart((current) => {
-      const next = { ...current };
-      if (qty <= 0) delete next[itemId];
-      else next[itemId] = Math.min(20, qty);
-      return next;
-    });
+  const setQty = (key, qty) => setCart((current) => setLineQty(current, key, qty));
+
+  // Removing a line (swipe, Remove, or − at one) keeps it for 4 s so Undo can put it back exactly:
+  // same key, quantity, options, note and place in the cart.
+  const [removed, setRemoved] = useState(null);
+  const removeLine = (line) => {
+    const keys = Object.keys(cart);
+    if (!cart[line.key]) return;
+    setRemoved({ key: line.key, entry: cart[line.key], index: keys.indexOf(line.key), name: line.item.name, at: Date.now() });
+    setCart((current) => setLineQty(current, line.key, 0));
   };
+  const undoRemove = () => {
+    if (!removed) return;
+    setCart((current) => {
+      const entries = Object.entries(current).filter(([key]) => key !== removed.key);
+      entries.splice(Math.min(removed.index, entries.length), 0, [removed.key, removed.entry]);
+      return Object.fromEntries(entries);
+    });
+    setRemoved(null);
+  };
+  useEffect(() => {
+    if (!removed) return undefined;
+    const timer = setTimeout(() => setRemoved(null), 4000);
+    return () => clearTimeout(timer);
+  }, [removed]);
+  const undoToast = removed ? (
+    <div className="undo-toast" role="status" key={removed.at}>
+      <span>Removed {removed.name}</span>
+      <button type="button" className="undo-btn" onClick={undoRemove}>
+        Undo
+      </button>
+    </div>
+  ) : null;
 
   // Scoped like the cart, so two tables sharing one browser never share a checkout key.
   const checkoutKey = checkoutStorageKey(cafeSlug(), activeTable);
@@ -422,14 +532,29 @@ export default function Menu() {
     ...(activeTable ? { tableId: Number(activeTable) } : {}),
     note,
     paymentMethod: checkoutPaymentMethod(config),
-    // A line carries `note` only when the guest wrote one, so a cart without item notes sends exactly
-    // the body it always did (and a pending checkout from before notes still matches it).
+    // A line carries `note` only when the guest wrote one, and `optionIds` only when it has options, so
+    // a cart of plain items sends exactly the body it always did (and an older pending checkout matches).
     items: lines
       .map((line) => {
-        const itemNote = String(itemNotes[line.item.id] || "").trim();
-        return itemNote ? { itemId: line.item.id, qty: line.qty, note: itemNote } : { itemId: line.item.id, qty: line.qty };
+        const itemNote = String(itemNotes[line.key] || "").trim();
+        return {
+          itemId: line.item.id,
+          ...(line.optionIds.length ? { optionIds: [...line.optionIds].sort((a, b) => a - b) } : {}),
+          qty: line.qty,
+          ...(itemNote ? { note: itemNote } : {}),
+        };
       })
-      .sort((a, b) => a.itemId - b.itemId),
+      .sort((a, b) => a.itemId - b.itemId || lineKey(a.itemId, a.optionIds).localeCompare(lineKey(b.itemId, b.optionIds))),
+    // Loyalty fields only when this café runs it and a number is known, so other checkouts are unchanged.
+    ...(loyaltyPhone
+      ? {
+          loyaltyPhone,
+          ...(useReward && card && card.canRedeem ? { loyaltyReward: true } : {}),
+          ...(autoOffer ? { useOffer: true } : {}),
+          ...(optIn && config.loyalty.offers ? { offersOptIn: true } : {}),
+        }
+      : {}),
+    ...(loyaltyOn && typedOffer && !useReward ? { offerCode: typedOffer.code } : {}),
   });
 
   // A reload rebuilds the pending body from the stored note, so an untouched cart is the same checkout.
@@ -441,7 +566,9 @@ export default function Menu() {
       if (typeof parsed.note === "string") setNote(parsed.note);
       if (Array.isArray(parsed.items)) {
         const restored = {};
-        for (const line of parsed.items) if (line && typeof line.note === "string" && line.note) restored[line.itemId] = line.note;
+        for (const line of parsed.items) {
+          if (line && typeof line.note === "string" && line.note) restored[lineKey(line.itemId, line.optionIds)] = line.note;
+        }
         setItemNotes(restored);
       }
     } catch {
@@ -499,6 +626,14 @@ export default function Menu() {
       setCart({});
       setNote("");
       setItemNotes({});
+      // A number typed for stamps is remembered like the UPI one, so next time the card shows.
+      if (!savedPhone && loyaltyPhone) {
+        savePhone(loyaltyPhone);
+        setSavedPhone(loyaltyPhone);
+      }
+      setUseReward(false);
+      setTypedOffer(null);
+      setOptIn(false);
       setSheetOpen(false);
       navigate(orderLink(payload.order, payload.trackToken, activeTable));
     } catch (err) {
@@ -639,6 +774,27 @@ export default function Menu() {
 
       {data && !menuEmpty && (
         <>
+          <StampCard card={card} onOpen={() => setHowOpen(true)} />
+          {loyaltyOn && savedPhone && (
+            <UsualCard
+              phone={savedPhone}
+              itemsById={itemsById}
+              groupsById={groupsById}
+              onAdd={(item, optionIds, button) => {
+                setCart((current) => addToCart(current, item.id, optionIds, 1));
+                setLastAdd((cur) => ({ id: item.id, n: cur.n + 1 }));
+                if (button) flyToCart(button);
+              }}
+              onCustomise={(item, optionIds) => openCustomise(item, { optionIds, qty: 1, note: "" })}
+            />
+          )}
+          <HowItWorks
+            open={howOpen}
+            onClose={() => setHowOpen(false)}
+            card={card}
+            cafeName={cafe}
+            offers={Boolean(config && config.loyalty && config.loyalty.offers)}
+          />
           <div className="category-nav-wrap">
             <m.nav className="category-nav" aria-label="Menu categories" ref={categoryRail} layoutScroll>
               {visibleCategories.map((category) => {
@@ -747,7 +903,8 @@ export default function Menu() {
                             key={item.id}
                             item={item}
                             src={resolveMenuImage(item, category.name)}
-                            qty={cart[item.id] || 0}
+                            qty={qtyByItem.get(item.id) || 0}
+                            customise={customisable(item)}
                             plusOne={lastAdd.id === item.id ? lastAdd.n : 0}
                             live={live}
                             reduce={Boolean(reduceMotion)}
@@ -776,7 +933,7 @@ export default function Menu() {
             exit={reduceMotion ? undefined : { y: "110%" }}
             transition={reduceMotion ? INSTANT : SPRING}
           >
-            <button type="button" className="cart-bar" onClick={() => setSheetOpen(true)}>
+            <CoffeeCartBar count={itemCount} onClick={() => setSheetOpen(true)}>
               <span className="cart-count">
                 <Roll value={itemCount} />
               </span>
@@ -787,10 +944,11 @@ export default function Menu() {
               <span className="cart-arrow" aria-hidden="true">
                 →
               </span>
-            </button>
+            </CoffeeCartBar>
           </m.div>
         )}
       </AnimatePresence>
+      {!sheetOpen && undoToast && <div className="undo-float">{undoToast}</div>}
       <p className="sr-only" aria-live="polite">
         {itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "item" : "items"} in your order, ${money(total)}` : ""}
       </p>
@@ -813,6 +971,20 @@ export default function Menu() {
         </div>
       )}
 
+      {customising && (
+        <Suspense fallback={null}>
+          <CustomiseSheet
+            key={`${customising.item.id}:${customising.editKey || "new"}`}
+            item={customising.item}
+            groups={itemGroups(customising.item, groupsById)}
+            initial={customising.initial}
+            editing={Boolean(customising.editKey)}
+            onSave={saveCustomised}
+            onClose={closeCustomise}
+          />
+        </Suspense>
+      )}
+
       {sheetUsed.current && (
         <Suspense fallback={null}>
           <CartSheet
@@ -823,9 +995,33 @@ export default function Menu() {
             itemNotes={itemNotes}
             onItemNote={setItemNote}
             onQty={setQty}
+            onEditLine={editLine}
+            onRemove={removeLine}
+            undo={sheetOpen ? undoToast : null}
             onClose={() => setSheetOpen(false)}
             onPlace={placeOrder}
-            total={total}
+            total={cartTotal}
+            discountLines={discountLines}
+            loyaltySlot={
+              loyaltyOn ? (
+                <CartLoyalty
+                  config={config}
+                  card={card}
+                  savedPhone={savedPhone}
+                  showPhoneField={!savedPhone && !payOnline}
+                  phoneInput={phoneInput}
+                  onPhoneInput={setPhoneInput}
+                  useReward={useReward}
+                  onUseReward={setUseReward}
+                  autoOffer={autoOffer}
+                  typedOffer={typedOffer}
+                  onTypedOffer={setTypedOffer}
+                  optIn={optIn}
+                  onOptIn={setOptIn}
+                  cafeName={cafe}
+                />
+              ) : null
+            }
             placing={placing}
             error={placeError}
             payOnline={payOnline}
@@ -841,6 +1037,8 @@ export default function Menu() {
 }
 
 const CartSheet = lazy(() => import("../components/CartSheet.jsx"));
+// Downloads the first time a guest taps + on an item with options.
+const CustomiseSheet = lazy(() => import("../components/CustomiseSheet.jsx"));
 
 const INSTANT = { duration: 0 };
 const CARD_EXIT = { opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeOut" } };
@@ -848,7 +1046,7 @@ const CARD_EXIT = { opacity: 0, scale: 0.96, transition: { duration: 0.16, ease:
 // One menu card. Memoised: adding an item re-renders only that card. With `live`, it fades out and
 // collapses when a filter hides it, and the cards around it slide into place (Motion layout).
 // The add button and the − n + stepper are one control that grows and shrinks (Motion layout).
-const MenuItemCard = memo(function MenuItemCard({ item, src, qty, plusOne, live, reduce, actions }) {
+const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plusOne, live, reduce, actions }) {
   const ready = useMotionReady();
   const move = reduce ? INSTANT : SNAPPY;
   const animated = live && ready && !reduce;
@@ -896,7 +1094,7 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, plusOne, live,
                     className="qty-minus"
                     layout={ready && !reduce ? "position" : false}
                     transition={move}
-                    onClick={() => actions.setQty(item.id, qty - 1)}
+                    onClick={() => actions.minus(item.id)}
                     aria-label={`Remove one ${item.name}`}
                   >
                     −
@@ -912,7 +1110,8 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, plusOne, live,
                 layout={ready && !reduce ? "position" : false}
                 transition={move}
                 onClick={(event) => actions.add(item.id, event.currentTarget)}
-                aria-label={qty ? `Add one ${item.name}` : `Add ${item.name} to your order`}
+                aria-label={customise ? `Choose options for ${item.name}` : qty ? `Add one ${item.name}` : `Add ${item.name} to your order`}
+                aria-haspopup={customise ? "dialog" : undefined}
               >
                 +
               </m.button>
@@ -962,11 +1161,11 @@ function sectionId(name) {
   return `cat-${slug(name)}`;
 }
 
+// Any shape ever saved (including the old { itemId: qty }) reads as cart lines; nothing here can throw.
 function readCart(cartKey) {
   try {
     const raw = localStorage.getItem(cartKey);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return migrateCart(raw ? JSON.parse(raw) : {});
   } catch {
     return {};
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import QRCode from "qrcode";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
@@ -9,11 +9,15 @@ import { gatewayEnabled, paymentTestMode } from "../lib/payments.js";
 import TestModeNotice from "../components/TestModeNotice.jsx";
 import { hasDailyNumber, orderLabel, orderMatchesTerm } from "../lib/orderNumber.js";
 import DietMark from "../components/DietMark.jsx";
+import LineOptions from "../components/LineOptions.jsx";
 import { placeholderInitial } from "../lib/menuImages.js";
 import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
 import { MotionButton } from "../components/MotionButton.jsx";
 import FlipNumber from "../components/motion/FlipNumber.jsx";
+import { LoyaltyTab, WinbackTab } from "./AdminLoyalty.jsx";
+
+const OptionsPanel = lazy(() => import("./AdminOptions.jsx"));
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -314,6 +318,8 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
   const tabs = [
     ["orders", "Orders"],
     ["sales", "Sales"],
+    ["loyalty", "Loyalty"],
+    ["winback", "Win-back"],
     ["menu", "Menu"],
     counterService ? ["counter-qr", "Counter QR code"] : ["tables", "Tables & QR"],
     ["settings", "Café setup"],
@@ -406,6 +412,8 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
           <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
         )}
         {activeTab === "sales" && <SalesTab call={call} />}
+        {activeTab === "loyalty" && <LoyaltyTab call={call} />}
+        {activeTab === "winback" && <WinbackTab call={call} />}
         {activeTab === "menu" && <MenuTab call={call} csrfToken={csrfToken} />}
         {activeTab === "tables" && <TablesTab call={call} />}
         {activeTab === "counter-qr" && <CounterQrCard cafe={cafe} />}
@@ -823,6 +831,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           ) : (
                             order.tableLabel
                           )}
+                          {order.loyaltyReward && (
+                            <span className="loyalty-tag" title="This order uses a loyalty reward">
+                              Loyalty reward
+                            </span>
+                          )}
                           {order.autoAdvanced && (
                             <span className="auto-tag" title="Moved automatically when the online payment arrived">
                               Auto
@@ -847,6 +860,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           <span className="qty">{item.qty}×</span>
                           <span>
                             {item.name}
+                            <LineOptions options={item.options} ticket />
                             {item.note && <span className="order-item-note">“{item.note}”</span>}
                           </span>
                         </li>
@@ -1843,6 +1857,10 @@ function MenuTab({ call, csrfToken }) {
           </MotionButton>
         </form>
       )}
+
+      <Suspense fallback={<p className="muted">Loading options…</p>}>
+        <OptionsPanel call={call} />
+      </Suspense>
     </section>
   );
 }
@@ -2642,6 +2660,22 @@ function SalesTab({ call }) {
                   </li>
                 ))}
               </ol>
+              {current.topOptions && current.topOptions.length > 0 && (
+                <>
+                  <h2 className="sales-h2">Top options</h2>
+                  <ol className="sales-top">
+                    {current.topOptions.map((option) => (
+                      <li key={`${option.group}:${option.name}`}>
+                        <span>
+                          {option.name} <span className="muted small">· {option.group}</span>
+                        </span>
+                        <span className="muted small">× {option.qty}</span>
+                        <strong>{option.sharePct}%</strong>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
             </>
           )}
         </div>

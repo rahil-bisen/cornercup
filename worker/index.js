@@ -1,5 +1,6 @@
 import { ensureDb } from "./db.js";
 import { handleApi } from "./api.js";
+import { winbackCron } from "./loyalty.js";
 import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
 import { isPrerenderedPath } from "./seo-routes.js";
@@ -65,6 +66,12 @@ export default {
       return withSecurityHeaders(withRobots(withCaching(await env.ASSETS.fetch(page), url.pathname), url.pathname));
     }
     return withSecurityHeaders(notFoundResponse());
+  },
+
+  // Daily at 06:00 IST (00:30 UTC): refresh each café's win-back list and its offer codes.
+  async scheduled(_event, env, ctx) {
+    if (!env.DB) return;
+    ctx.waitUntil(ensureDb(env).then(() => winbackCron(env)));
   },
 };
 
