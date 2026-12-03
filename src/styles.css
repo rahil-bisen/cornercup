@@ -439,6 +439,7 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -477,7 +478,7 @@ button {
 }
 
 .menu-text {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   display: grid;
   gap: 2px;
@@ -3005,8 +3006,10 @@ img {
 .menu-foot {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  row-gap: 4px;
   margin-top: 5px;
   min-height: 44px;
 }
@@ -5005,8 +5008,10 @@ select,
   box-shadow: none;
 }
 
+/* Its own line under the price and stepper, so it never widens the card on a narrow phone. */
 .qty-max {
-  font-size: 0.72rem;
+  flex: 1 1 100%;
+  font-size: 0.8rem;
+  line-height: 1.25;
   color: var(--ink-soft);
-  white-space: nowrap;
 }
