@@ -28,7 +28,7 @@ function OpenCartSheet({
   onQty,
   // Opens the customise sheet on a line with options.
   onEditLine = () => {},
-  // Takes a line out (swipe, Remove, or − at one); the page offers Undo.
+  // Takes a line out (swipe, or − at one); the page offers Undo.
   onRemove = () => {},
   // The page's "Removed Latte · Undo" toast, shown inside the sheet while it is open.
   undo = null,
