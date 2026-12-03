@@ -77,7 +77,27 @@ export function salesStatements(env, cafeId, range, tzOffsetMin) {
        WHERE ${IN_PERIOD} AND ${SALE} AND oi.price_cents >= 0
        GROUP BY oi.name ORDER BY qty DESC, revenue_cents DESC, oi.name ASC LIMIT 10`
     ).bind(...where),
+    // Chosen options ("Oat" in "Milk"), from each line's snapshot, counted by quantity.
+    // shortcut: the 40 most chosen options only; a group's share is out of those, enough for a café menu.
+    env.DB.prepare(
+      `SELECT json_extract(j.value, '$.group') AS grp, json_extract(j.value, '$.name') AS opt, SUM(oi.qty) AS qty
+       FROM orders o JOIN order_items oi ON oi.order_id = o.id, json_each(oi.options) j
+       WHERE ${IN_PERIOD} AND ${SALE} AND oi.options IS NOT NULL
+       GROUP BY grp, opt ORDER BY qty DESC, grp ASC, opt ASC LIMIT 40`
+    ).bind(...where),
   ];
+}
+
+// The top options with their share of their group: "Oat · Milk · 38%".
+function topOptions(rows) {
+  const groupTotals = new Map();
+  for (const r of rows) groupTotals.set(r.grp, (groupTotals.get(r.grp) || 0) + Number(r.qty));
+  return rows.slice(0, 10).map((r) => ({
+    group: r.grp,
+    name: r.opt,
+    qty: Number(r.qty) || 0,
+    sharePct: Math.round((Number(r.qty) / groupTotals.get(r.grp)) * 100),
+  }));
 }
 
 // The chart's buckets, every one present (zero when nothing sold): 24 hours, the month's days, 12 months.
@@ -89,7 +109,7 @@ function bucketKeys(range) {
   return Array.from({ length: days }, (_, d) => d + 1);
 }
 
-export function salesReport(range, [summary, series, items]) {
+export function salesReport(range, [summary, series, items, options = { results: [] }]) {
   const s = (summary.results || [])[0] || {};
   const salesCents = Number(s.sales_cents) || 0;
   const orders = Number(s.orders) || 0;
@@ -116,6 +136,7 @@ export function salesReport(range, [summary, series, items]) {
       qty: Number(r.qty) || 0,
       revenueCents: Number(r.revenue_cents) || 0,
     })),
+    topOptions: topOptions(options.results || []),
   };
 }
 

@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -275,6 +275,16 @@ export const MIGRATIONS = [
   "CREATE TABLE IF NOT EXISTS stamp_events (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, customer_id INTEGER NOT NULL, order_id TEXT NOT NULL, kind TEXT NOT NULL, stamps INTEGER NOT NULL, remaining INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, UNIQUE (order_id, kind))",
   // Win-back offers. A code only works once it was sent (sent_at), until expires_at, and only once.
   "CREATE TABLE IF NOT EXISTS winback_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, customer_id INTEGER NOT NULL, code TEXT NOT NULL, amount_cents INTEGER NOT NULL, created_at TEXT NOT NULL, sent_at TEXT, expires_at TEXT, used_at TEXT, used_order_id TEXT, UNIQUE (cafe_id, code))",
+
+  // Schema 4: item customisation. Option groups ("Size", "Milk") belong to a café and are attached to
+  // any number of its items. Every row carries cafe_id so no query can reach another café's options.
+  "CREATE TABLE IF NOT EXISTS option_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'single', required INTEGER NOT NULL DEFAULT 0, min_select INTEGER NOT NULL DEFAULT 0, max_select INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS options (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, group_id INTEGER NOT NULL, name TEXT NOT NULL, price_delta_cents INTEGER NOT NULL DEFAULT 0, is_default INTEGER NOT NULL DEFAULT 0, available INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS item_option_groups (item_id INTEGER NOT NULL, group_id INTEGER NOT NULL, cafe_id INTEGER NOT NULL, sort INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (item_id, group_id))",
+  // An order line's chosen options as they were when ordered (JSON), and the line's identity: the item
+  // plus its sorted option ids ("12:3.7"), so "your usual" can find the same combination again.
+  "ALTER TABLE order_items ADD COLUMN options TEXT",
+  "ALTER TABLE order_items ADD COLUMN line_key TEXT",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.
@@ -317,6 +327,10 @@ export const POST_MIGRATIONS = [
   "CREATE INDEX IF NOT EXISTS idx_order_customer_customer ON order_customer (customer_id)",
   "CREATE INDEX IF NOT EXISTS idx_stamp_events_customer ON stamp_events (customer_id, kind)",
   "CREATE INDEX IF NOT EXISTS idx_winback_codes_customer ON winback_codes (customer_id)",
+  // Schema 4: options are always read per café.
+  "CREATE INDEX IF NOT EXISTS idx_option_groups_cafe ON option_groups (cafe_id, sort)",
+  "CREATE INDEX IF NOT EXISTS idx_options_cafe ON options (cafe_id, group_id)",
+  "CREATE INDEX IF NOT EXISTS idx_item_option_groups_cafe ON item_option_groups (cafe_id)",
 ];
 
 // [category, name, description, priceCents, emoji, sort, diet] — prices in paise (INR); diet is

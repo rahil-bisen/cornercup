@@ -8,6 +8,7 @@ import { paymentTestMode } from "../lib/payments.js";
 import TestModeNotice from "../components/TestModeNotice.jsx";
 import CupFill from "../components/motion/CupFill.jsx";
 import { hasDailyNumber, orderLabel } from "../lib/orderNumber.js";
+import LineOptions from "../components/LineOptions.jsx";
 import { PaidStamps } from "../components/Loyalty.jsx";
 
 // A guest watching their ticket polls less often than staff need to: fifteen seconds is well inside
@@ -344,6 +345,7 @@ export default function OrderStatus() {
             <li key={`${item.name}-${index}`}>
               <span className="receipt-name">
                 {item.qty}× {item.name}
+                <LineOptions options={item.options} />
                 {item.note && <span className="receipt-item-note">“{item.note}”</span>}
               </span>
               <span>{money(item.priceCents * item.qty)}</span>

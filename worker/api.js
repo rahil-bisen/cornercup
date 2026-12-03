@@ -27,6 +27,7 @@ import {
   deleteCustomer,
   ensureCustomer,
   isLoyaltyGuardFailure,
+  findCustomer,
   linkOrderCustomer,
   loyaltyCard,
   loyaltyOverview,
@@ -98,6 +99,20 @@ import {
 } from "./totp.js";
 import { drainProviderRevocations, queueProviderRevocationsStatement } from "./revocations.js";
 import { claimDigest, randomToken } from "./pkce.js";
+import {
+  adminOptions as loadAdminOptions,
+  loadOptions,
+  menuOptionsPayload,
+  parseSnapshot,
+  priceCheckoutLines,
+  usualOrder,
+  deleteGroup,
+  reorderGroups,
+  saveGroup,
+  setItemGroups,
+  setOptionAvailable,
+  validateGroupForm,
+} from "./options.js";
 import { salesCsv, salesCsvStatements, salesRange, salesReport, salesStatements } from "./sales.js";
 import {
   cashfreeApi,
@@ -439,6 +454,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
   if (path[0] === "tables" && method === "GET") return getTables(env, cafe);
   if (path[0] === "config" && method === "GET") return getConfig(env, cafe);
   if (path[0] === "loyalty" && path[1] === "card" && path.length === 2 && method === "POST") return guestLoyaltyCard(request, env, cafe);
+  if (path[0] === "loyalty" && path[1] === "usual" && path.length === 2 && method === "POST") return guestUsual(request, env, cafe);
   if (path[0] === "loyalty" && path[1] === "code" && path.length === 2 && method === "POST") return guestCheckCode(request, env, cafe);
 
   // Managed owner sign-in. Each handler re-checks the café's mode itself, so a link minted before a
@@ -539,6 +555,14 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
     if (path[1] === "sales.csv" && method === "GET") return adminSalesCsv(env, cafe, url);
     if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2]);
     if (path[1] === "orders" && path[2] && path[3] === "recheck" && method === "POST") return adminRecheckPayment(request, env, cafe, path[2]);
+
+    if (path[1] === "options" && path.length === 2 && method === "GET") return json(await loadAdminOptions(env, cafe.id));
+    if (path[1] === "options" && path[2] === "groups" && path.length === 3 && method === "POST") return adminSaveGroup(request, env, cafe, null);
+    if (path[1] === "options" && path[2] === "groups" && path.length === 4 && method === "PUT") return adminSaveGroup(request, env, cafe, Number(path[3]));
+    if (path[1] === "options" && path[2] === "groups" && path.length === 4 && method === "DELETE") return adminDeleteGroup(request, env, cafe, Number(path[3]));
+    if (path[1] === "options" && path[2] === "order" && path.length === 3 && method === "POST") return adminReorderGroups(request, env, cafe);
+    if (path[1] === "options" && path[2] && path.length === 3 && method === "PATCH") return adminOptionAvailable(request, env, cafe, Number(path[2]));
+    if (path[1] === "menu" && path[2] && path[3] === "groups" && path.length === 4 && method === "PUT") return adminItemGroups(request, env, cafe, Number(path[2]));
 
     if (path[1] === "menu" && path[2] === "reseed" && method === "POST") return adminReseedMenu(request, env, cafe);
     if (path[1] === "menu" && method === "GET") return adminMenu(env, cafe);
@@ -1072,6 +1096,7 @@ async function getMenu(env, url, cafe) {
   )
     .bind(cafe.id)
     .all();
+  const options = await loadOptions(env, cafe.id);
 
   const categories = [];
   const byName = new Map();
@@ -1091,12 +1116,15 @@ async function getMenu(env, url, cafe) {
       diet: dietOf(row.diet),
       imageUrl: itemImageUrl(cafe, row.id, row.image_key, row.image_updated_at),
       hasCustomImage: Boolean(row.image_key),
+      // The option groups this item asks for, in order; empty means one tap adds it.
+      groupIds: options.itemGroups.get(row.id) || [],
     });
   }
 
   return json({
     table: table ? { id: table.number, label: table.label, seats: table.seats } : null,
     categories,
+    optionGroups: menuOptionsPayload(options),
   });
 }
 
@@ -1245,6 +1273,11 @@ function inProgressResponse() {
 }
 
 // The shape getOrder() returns, so a replay and a first response look identical to the browser.
+// An order line's chosen options for a screen: group, option and price then. Ids stay on the server.
+function lineOptions(text) {
+  return parseSnapshot(text).map((o) => ({ group: String(o.group || ""), name: String(o.name || ""), priceDeltaCents: Number(o.priceDeltaCents) || 0, key: !o.isDefault }));
+}
+
 async function orderPayload(env, cafe, orderId) {
   const order = await env.DB.prepare(
     "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
@@ -1256,7 +1289,7 @@ async function orderPayload(env, cafe, orderId) {
   if (!order) return null;
 
   const { results: items } = await env.DB.prepare(
-    "SELECT name, emoji, price_cents, qty, note FROM order_items WHERE order_id = ? ORDER BY id ASC"
+    "SELECT name, emoji, price_cents, qty, note, options FROM order_items WHERE order_id = ? ORDER BY id ASC"
   )
     .bind(orderId)
     .all();
@@ -1282,6 +1315,7 @@ async function orderPayload(env, cafe, orderId) {
       priceCents: item.price_cents,
       qty: item.qty,
       note: item.note || "",
+      options: lineOptions(item.options),
     })),
   };
 }
@@ -1388,8 +1422,7 @@ async function createOrder(request, env, cafe) {
     tableId: normalized.tableId,
     note: normalized.note,
     paymentMethod: normalized.paymentMethod,
-    wanted: normalized.wanted,
-    notes: normalized.notes,
+    lines: normalized.lines,
     loyalty: normalized.loyalty,
   });
 
@@ -1496,8 +1529,15 @@ async function createOrder(request, env, cafe) {
     return json({ error: `${soldOut.name} just sold out — please remove it to continue.` }, 409);
   }
 
-  // Prices and quantities come from the menu row and the server's aggregation, never from the client.
-  const subtotalCents = menuRows.reduce((sum, row) => sum + row.price_cents * normalized.wanted.get(row.id), 0);
+  // Prices come from the menu row and the café's options, never from the client: every chosen option is
+  // checked against the item's own groups (belongs, available, required filled, min/max) and priced here.
+  const rowsById = new Map(menuRows.map((row) => [row.id, row]));
+  const pricing = await priceCheckoutLines(env, cafe.id, normalized.lines, rowsById);
+  if (pricing.error) {
+    await releaseStatement(env, { cafeId: cafe.id, key: idempotencyKey, lease }).run();
+    return json({ error: pricing.error, code: "options" }, 409);
+  }
+  const subtotalCents = pricing.priced.reduce((sum, line) => sum + line.unitCents * line.qty, 0);
 
   // Loyalty: the member's number, and a reward or offer the server re-checks here. Its lines are a free
   // item at ₹0 or a negative discount line; the bill never goes below ₹1.
@@ -1558,15 +1598,20 @@ async function createOrder(request, env, cafe) {
       fingerprint,
       lease,
       now,
-      items: menuRows.map((row) => ({
-        menuItemId: row.id,
-        name: row.name,
-        emoji: row.emoji,
-        priceCents: row.price_cents,
-        qty: normalized.wanted.get(row.id),
-        note: normalized.notes.get(row.id) || "",
-        serveInstantly: Boolean(row.serve_instantly),
-      })).concat(extraLines),
+      items: pricing.priced.map((line) => {
+        const row = rowsById.get(line.itemId);
+        return {
+          menuItemId: row.id,
+          name: row.name,
+          emoji: row.emoji,
+          priceCents: line.unitCents,
+          qty: line.qty,
+          note: line.note,
+          serveInstantly: Boolean(row.serve_instantly),
+          options: line.snapshot,
+          lineKey: line.snapshot.length ? line.key : null,
+        };
+      }).concat(extraLines),
     });
     if (loyalty) {
       // Before the commit marker, inside the same transaction as the order.
@@ -1669,8 +1714,7 @@ async function abandonCheckout(request, env, cafe, rawKey) {
     tableId: normalized.tableId,
     note: normalized.note,
     paymentMethod: normalized.paymentMethod,
-    wanted: normalized.wanted,
-    notes: normalized.notes,
+    lines: normalized.lines,
     loyalty: normalized.loyalty,
   });
   const now = new Date().toISOString();
@@ -1770,7 +1814,7 @@ async function getOrder(request, env, cafe, id) {
   if (!order) return json({ error: "We couldn't find that order." }, 404);
 
   const { results: items } = await env.DB.prepare(
-    "SELECT name, emoji, price_cents, qty, note FROM order_items WHERE order_id = ? ORDER BY id ASC"
+    "SELECT name, emoji, price_cents, qty, note, options FROM order_items WHERE order_id = ? ORDER BY id ASC"
   )
     .bind(id)
     .all();
@@ -1798,6 +1842,7 @@ async function getOrder(request, env, cafe, id) {
         priceCents: item.price_cents,
         qty: item.qty,
         note: item.note || "",
+      options: lineOptions(item.options),
       })),
       // The stamp card for the paid screen, only to the holder of this order's token. Never the number.
       loyalty: await orderLoyalty(env, cafe.id, order.id, new Date().toISOString()).catch(() => null),
@@ -3952,7 +3997,7 @@ async function adminOrders(env, cafe) {
     .all();
 
   const { results: items } = await env.DB.prepare(
-    "SELECT oi.order_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
+    "SELECT oi.order_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -3966,6 +4011,7 @@ async function adminOrders(env, cafe) {
       priceCents: item.price_cents,
       qty: item.qty,
       note: item.note || "",
+      options: lineOptions(item.options),
     });
   }
 
@@ -4198,6 +4244,21 @@ async function guestLoyaltyCard(request, env, cafe) {
   return json({ card });
 }
 
+// "Your usual": the member's most ordered item-and-options combination here. Only ids and the item's
+// name go back; the client checks them against today's menu before adding.
+async function guestUsual(request, env, cafe) {
+  const attempt = await touchRateLimit(env, `loyaltyusual:${cafe.id}:${await clientIpHash(request)}`, 30, 10 * 60 * 1000, 31);
+  if (attempt.count > 30) return json({ error: "Too many requests. Please try again in a few minutes." }, 429);
+  const body = await readJson(request, BODY_LIMITS.payment);
+  const phone = indianMobile(body && body.phone);
+  if (!phone) return json({ error: "Enter a 10-digit mobile number." }, 400);
+  const customer = await findCustomer(env, cafe.id, phone);
+  const usual = customer ? await usualOrder(env, cafe.id, customer.id) : null;
+  if (!usual) return json({ usual: null });
+  const item = await env.DB.prepare("SELECT name FROM menu_items WHERE id = ? AND cafe_id = ?").bind(usual.itemId, cafe.id).first();
+  return json({ usual: item ? { ...usual, name: item.name } : null });
+}
+
 async function guestCheckCode(request, env, cafe) {
   if (await loyaltyCodeLimited(request, env, cafe)) {
     return json({ error: "Too many code attempts. Please wait a while and try again." }, 429);
@@ -4228,6 +4289,59 @@ async function adminSaveLoyalty(request, env, cafe) {
   }
   await saveLoyaltySettings(env, cafe.id, parsed.values, new Date().toISOString());
   return adminLoyalty(env, cafe);
+}
+
+/* ----------------------------------------------------------------- options */
+
+const CSRF_REFUSED = "That request couldn't be verified. Reload and try again.";
+
+async function ownerCsrf(request, env, cafe) {
+  return (await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf)).ok;
+}
+
+async function adminSaveGroup(request, env, cafe, groupId) {
+  if (!(await ownerCsrf(request, env, cafe))) return json({ error: CSRF_REFUSED }, 403);
+  if (groupId !== null && !(Number.isInteger(groupId) && groupId > 0)) return json({ error: "Not found" }, 404);
+  const form = validateGroupForm(await readJson(request, BODY_LIMITS.optionGroup));
+  if (form.error) return json({ error: form.error }, 400);
+  const saved = await saveGroup(env, cafe.id, groupId, form);
+  if (saved.error === "not_found") return json({ error: "That group isn't on your menu any more." }, 404);
+  if (saved.error) return json({ error: saved.error }, 400);
+  return json(await loadAdminOptions(env, cafe.id));
+}
+
+async function adminDeleteGroup(request, env, cafe, groupId) {
+  if (!(await ownerCsrf(request, env, cafe))) return json({ error: CSRF_REFUSED }, 403);
+  if (!(await deleteGroup(env, cafe.id, groupId))) return json({ error: "That group isn't on your menu any more." }, 404);
+  return json(await loadAdminOptions(env, cafe.id));
+}
+
+async function adminReorderGroups(request, env, cafe) {
+  if (!(await ownerCsrf(request, env, cafe))) return json({ error: CSRF_REFUSED }, 403);
+  const body = await readJson(request, BODY_LIMITS.optionList);
+  const ids = body && Array.isArray(body.groupIds) ? body.groupIds.map(Number) : null;
+  if (!ids || ids.length > 100 || ids.some((id) => !Number.isInteger(id) || id < 1)) return json({ error: "That order isn't valid." }, 400);
+  await reorderGroups(env, cafe.id, ids);
+  return json(await loadAdminOptions(env, cafe.id));
+}
+
+async function adminOptionAvailable(request, env, cafe, optionId) {
+  if (!(await ownerCsrf(request, env, cafe))) return json({ error: CSRF_REFUSED }, 403);
+  const body = await readJson(request, BODY_LIMITS.optionList);
+  if (!body || typeof body.available !== "boolean") return json({ error: "Say whether the option is available." }, 400);
+  if (!(await setOptionAvailable(env, cafe.id, optionId, body.available))) return json({ error: "That option isn't on your menu any more." }, 404);
+  return json({ ok: true });
+}
+
+async function adminItemGroups(request, env, cafe, itemId) {
+  if (!(await ownerCsrf(request, env, cafe))) return json({ error: CSRF_REFUSED }, 403);
+  const body = await readJson(request, BODY_LIMITS.optionList);
+  const ids = body && Array.isArray(body.groupIds) ? body.groupIds.map(Number) : null;
+  if (!ids || ids.length > 20 || ids.some((id) => !Number.isInteger(id) || id < 1)) return json({ error: "Those groups aren't valid." }, 400);
+  const result = await setItemGroups(env, cafe.id, itemId, ids);
+  if (result.error === "not_found") return json({ error: "That item isn't on your menu any more." }, 404);
+  if (result.error) return json({ error: result.error }, 400);
+  return json(await loadAdminOptions(env, cafe.id));
 }
 
 async function adminOptOut(request, env, cafe, customerId) {

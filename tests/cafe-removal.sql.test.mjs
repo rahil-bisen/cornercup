@@ -81,6 +81,10 @@ function seedRows(db, cafeId) {
   db.prepare("INSERT INTO order_customer (order_id, cafe_id, customer_id, created_at) VALUES (?, ?, ?, 'x')").run(`O${cafeId}`, cafeId, member);
   db.prepare("INSERT INTO stamp_events (cafe_id, customer_id, order_id, kind, stamps, created_at) VALUES (?, ?, ?, 'earn', 1, 'x')").run(cafeId, member, `O${cafeId}`);
   db.prepare("INSERT INTO winback_codes (cafe_id, customer_id, code, amount_cents, created_at) VALUES (?, ?, 'CQ2345', 3000, 'x')").run(cafeId, member);
+  // Option groups, their options and which items use them.
+  const group = db.prepare("INSERT INTO option_groups (cafe_id, name) VALUES (?, 'Size')").run(cafeId).lastInsertRowid;
+  db.prepare("INSERT INTO options (cafe_id, group_id, name) VALUES (?, ?, 'Large')").run(cafeId, group);
+  db.prepare("INSERT INTO item_option_groups (item_id, group_id, cafe_id) VALUES (?, ?, ?)").run(cafeId * 100, group, cafeId);
   for (const prefix of rateLimitPrefixes(cafeId)) {
     db.prepare("INSERT INTO rate_limits (key, count, window_start, expires, updated_at) VALUES (?, 1, 1, 1, 1)").run(`${prefix}ip`);
   }
@@ -145,7 +149,7 @@ test("delete of an archived café clears its rows and rate limits and nothing of
 
   env.DB.batch(deleteStatements(env, { ...base, cafeId: second }));
   assert.equal(cafe(db, second), undefined);
-  for (const table of ["menu_items", "orders", "owner_sessions", "loyalty_settings", "customers", "order_customer", "stamp_events", "winback_codes"]) {
+  for (const table of ["menu_items", "orders", "owner_sessions", "loyalty_settings", "customers", "order_customer", "stamp_events", "winback_codes", "option_groups", "options", "item_option_groups"]) {
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM ${table} WHERE cafe_id = ?`, second), 0, table);
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM ${table} WHERE cafe_id = ?`, third), 1, `neighbour ${table}`);
   }

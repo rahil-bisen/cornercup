@@ -82,6 +82,16 @@ export const DEMO_MENU = [
   ["Desserts", "Brownie with Ice Cream", "The full works.", 17000, "🍨", true, "egg"],
 ];
 
+// Option groups: [name, type, required, min, max, options [name, priceDelta, isDefault], items using it].
+const COFFEES = ["Filter Coffee", "Cold Coffee", "Iced Americano"];
+const CHAIS = ["Masala Chai", "Adrak Chai", "Elaichi Chai"];
+export const DEMO_OPTION_GROUPS = [
+  ["Size", "single", true, 1, 1, [["Regular", 0, true], ["Large", 4000, false]], [...COFFEES, ...CHAIS]],
+  ["Milk", "single", true, 1, 1, [["Dairy", 0, true], ["Oat", 4000, false], ["Almond", 5000, false]], ["Filter Coffee", "Cold Coffee"]],
+  ["Sugar level", "single", false, 0, 1, [["Normal", 0, true], ["Less sugar", 0, false], ["No sugar", 0, false]], [...COFFEES, ...CHAIS]],
+  ["Add-ons", "multi", false, 0, 2, [["Extra shot", 3000, false], ["Whipped cream", 2000, false]], COFFEES],
+];
+
 // SQLite string literal. Every value here is a constant from this file, but quoting stays correct anyway.
 function q(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
@@ -115,6 +125,9 @@ export function buildDemoStatements() {
 
   // Menu and tables are rebuilt from the lists above. Guests reach a table by its number (/t/1), not by
   // its row id, so printed QR codes keep working across resets.
+  statements.push(`DELETE FROM item_option_groups WHERE cafe_id = ${cafeId}`);
+  statements.push(`DELETE FROM options WHERE cafe_id = ${cafeId}`);
+  statements.push(`DELETE FROM option_groups WHERE cafe_id = ${cafeId}`);
   statements.push(`DELETE FROM menu_items WHERE cafe_id = ${cafeId}`);
   statements.push(`DELETE FROM tables WHERE cafe_id = ${cafeId}`);
 
@@ -130,6 +143,25 @@ export function buildDemoStatements() {
       `INSERT INTO menu_items (cafe_id, category, name, description, price_cents, emoji, available, sort, diet) ` +
         `SELECT id, ${q(category)}, ${q(name)}, ${q(description)}, ${Number(price)}, ${q(emoji)}, ${available ? 1 : 0}, ${(index + 1) * 10}, ${q(diet)} ` +
         `FROM cafes WHERE slug = ${slug}`
+    );
+  });
+
+  DEMO_OPTION_GROUPS.forEach(([name, type, required, min, max, options, items], index) => {
+    const groupId = `(SELECT id FROM option_groups WHERE cafe_id = ${cafeId} AND name = ${q(name)})`;
+    statements.push(
+      `INSERT INTO option_groups (cafe_id, name, type, required, min_select, max_select, sort) ` +
+        `SELECT id, ${q(name)}, ${q(type)}, ${required ? 1 : 0}, ${min}, ${max}, ${(index + 1) * 10} FROM cafes WHERE slug = ${slug}`
+    );
+    options.forEach(([option, delta, isDefault], at) => {
+      statements.push(
+        `INSERT INTO options (cafe_id, group_id, name, price_delta_cents, is_default, available, sort) ` +
+          `SELECT ${cafeId}, ${groupId}, ${q(option)}, ${Number(delta)}, ${isDefault ? 1 : 0}, 1, ${(at + 1) * 10}`
+      );
+    });
+    statements.push(
+      `INSERT INTO item_option_groups (item_id, group_id, cafe_id, sort) ` +
+        `SELECT m.id, ${groupId}, m.cafe_id, ${(index + 1) * 10} FROM menu_items m ` +
+        `WHERE m.cafe_id = ${cafeId} AND m.name IN (${items.map(q).join(", ")})`
     );
   });
 

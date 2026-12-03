@@ -119,6 +119,8 @@ export const BODY_LIMITS = {
   menuItem: 2048, // name, category, description, emoji, price
   adminItem: 2048, // { available } or full edit: name, category, description, emoji, priceCents
   table: 1024, // label and seats
+  optionGroup: 8192, // a group and up to 30 options
+  optionList: 2048, // an ordered list of group ids, or { available }
   checkout: 16384, // up to 40 lines plus a note
   // The stored checkout body is re-sent to prove which cart is being abandoned, so it gets the same
   // ceiling as the checkout itself; a large cart (now with item notes) no longer fails to abandon.

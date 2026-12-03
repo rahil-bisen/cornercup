@@ -11,6 +11,15 @@ export const CLAIM_LEASE_MS = 30_000;
 // Checks that need the database (menu ownership, sold out, table ownership) stay in api.js.
 // The longest note a guest may attach to one dish.
 export const ITEM_NOTE_MAX = 120;
+// Most options one cart line may carry.
+const LINE_OPTIONS_MAX = 30;
+
+// A cart/order line's identity: the item plus its chosen options in id order. A plain item's key is
+// just its id, exactly what the cart used before options existed, so old carts and fingerprints match.
+export function lineKey(itemId, optionIds = []) {
+  const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
+  return ids.length ? `${Number(itemId)}:${ids.join(".")}` : String(Number(itemId));
+}
 
 export function normalizeCheckoutBody(body, { counter }) {
   const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -19,24 +28,42 @@ export function normalizeCheckoutBody(body, { counter }) {
   const paymentMethod = body.paymentMethod === undefined ? "counter" : body.paymentMethod;
   if (!["counter", "razorpay", "cashfree"].includes(paymentMethod)) return { error: "payment_method" };
 
-  const wanted = new Map();
-  // A guest's note for one dish ("less sugar"), kept per item id. Two lines for the same item keep both
-  // notes, in the order sent, so the kitchen never loses one.
-  const notes = new Map();
+  // One entry per line: an item with its chosen options (none for a plain item). Two lines with the same
+  // item and options are one line; their notes are both kept, in the order sent, so the kitchen never
+  // loses one. Prices are never read from the body.
+  const byKey = new Map();
   for (const item of rawItems) {
     const itemId = Number(item && item.itemId);
     const qty = Math.floor(Number(item && item.qty));
     if (!Number.isFinite(itemId) || !Number.isFinite(qty) || qty < 1) return { error: "item" };
     if (item.note !== undefined && item.note !== null && typeof item.note !== "string") return { error: "item" };
-    wanted.set(itemId, Math.min(20, qty + (wanted.get(itemId) || 0)));
+    const rawOptions = item.optionIds === undefined || item.optionIds === null ? [] : item.optionIds;
+    if (!Array.isArray(rawOptions) || rawOptions.length > LINE_OPTIONS_MAX) return { error: "item" };
+    const optionIds = [...new Set(rawOptions.map(Number))].sort((a, b) => a - b);
+    if (optionIds.some((id) => !Number.isInteger(id) || id < 1)) return { error: "item" };
+    const key = lineKey(itemId, optionIds);
+    const line = byKey.get(key) || { key, itemId, optionIds, qty: 0, note: "" };
+    line.qty = Math.min(20, line.qty + qty);
     const note = String(item.note || "").replace(/\s+/g, " ").trim().slice(0, ITEM_NOTE_MAX);
-    if (note) notes.set(itemId, notes.has(itemId) ? `${notes.get(itemId)}; ${note}`.slice(0, ITEM_NOTE_MAX) : note);
+    if (note) line.note = (line.note ? `${line.note}; ${note}` : note).slice(0, ITEM_NOTE_MAX);
+    byKey.set(key, line);
+  }
+  const lines = [...byKey.values()];
+  if (lines.length > 40) return { error: "too_many" };
+  // Per item: the total quantity across its lines, and (plain lines only) the note. Kept for callers
+  // that only need the item ids.
+  const wanted = new Map();
+  const notes = new Map();
+  for (const line of lines) {
+    wanted.set(line.itemId, (wanted.get(line.itemId) || 0) + line.qty);
+    if (!line.optionIds.length && line.note) notes.set(line.itemId, line.note);
   }
 
   const loyalty = checkoutLoyaltyFields(body);
   if (loyalty === false) return { error: "loyalty" };
 
   return {
+    lines,
     wanted,
     notes,
     note: String(body.note || "").trim().slice(0, 300),
@@ -83,10 +110,19 @@ async function digestHex(message) {
 // A per-item note is part of the checkout, so it is part of the fingerprint, but only when there is
 // one: a cart without item notes hashes exactly as it did before notes existed.
 // Loyalty fields join the hash the same way, only when present, so every older checkout hashes as before.
-export async function orderFingerprint({ cafeId, counter, tableId, note, paymentMethod, wanted, notes = new Map(), loyalty = null }) {
-  const items = [...wanted.entries()]
-    .map(([itemId, qty]) => (notes.get(itemId) ? { itemId, qty, note: notes.get(itemId) } : { itemId, qty }))
-    .sort((a, b) => a.itemId - b.itemId);
+// A line with options adds `options` (its sorted option ids); a cart of plain items hashes exactly as
+// it did before options existed. `lines` comes from normalizeCheckoutBody; `wanted`/`notes` alone is
+// the older form, still accepted.
+export async function orderFingerprint({ cafeId, counter, tableId, note, paymentMethod, lines = null, wanted, notes = new Map(), loyalty = null }) {
+  const source = lines || [...wanted.entries()].map(([itemId, qty]) => ({ key: String(itemId), itemId, optionIds: [], qty, note: notes.get(itemId) || "" }));
+  const items = source
+    .map((line) => ({
+      itemId: line.itemId,
+      ...(line.optionIds.length ? { options: line.optionIds } : {}),
+      qty: line.qty,
+      ...(line.note ? { note: line.note } : {}),
+    }))
+    .sort((a, b) => a.itemId - b.itemId || lineKey(a.itemId, a.options).localeCompare(lineKey(b.itemId, b.options)));
 
   return digestHex(
     JSON.stringify({
@@ -222,8 +258,8 @@ export function isDailyNumberCollision(err) {
 // to somebody else's ticket.
 export function itemInsertStatement(env, p, fail = false) {
   return env.DB.prepare(
-    "INSERT INTO order_items (order_id, menu_item_id, name, emoji, price_cents, qty, note, serve_instantly) " +
-      "SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
+    "INSERT INTO order_items (order_id, menu_item_id, name, emoji, price_cents, qty, note, serve_instantly, options, line_key) " +
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
       "SELECT 1 FROM orders WHERE id = ? AND cafe_id = ? AND idempotency_key = ? AND fingerprint = ?)"
   ).bind(
     p.orderId,
@@ -234,6 +270,9 @@ export function itemInsertStatement(env, p, fail = false) {
     p.qty,
     p.note || "",
     p.serveInstantly ? 1 : 0,
+    // The chosen options as they were priced (JSON), and the line's identity; null for a plain line.
+    p.options && p.options.length ? JSON.stringify(p.options) : null,
+    p.lineKey || null,
     p.orderId,
     p.cafeId,
     p.key,

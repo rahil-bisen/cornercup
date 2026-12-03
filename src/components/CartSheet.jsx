@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
 import { money } from "../lib/money.js";
+import CartLine from "./CartLine.jsx";
+import Roll from "./motion/Roll.jsx";
 import TestModeNotice from "./TestModeNotice.jsx";
 import { MotionButton } from "./MotionButton.jsx";
 import { SNAPPY, SPRING, useEnter } from "../lib/motionRoot.jsx";
@@ -15,16 +17,21 @@ export default function CartSheet(props) {
   return <AnimatePresence>{props.open && <OpenCartSheet key="sheet" {...props} />}</AnimatePresence>;
 }
 
-const LINE_EXIT = { opacity: 0, x: -24, transition: { duration: 0.18 } };
 
 function OpenCartSheet({
   lines,
   note,
   onNote,
-  // Per-dish notes, keyed by item id, and their setter.
+  // Per-line notes, keyed by line key, and their setter.
   itemNotes = {},
   onItemNote = () => {},
   onQty,
+  // Opens the customise sheet on a line with options.
+  onEditLine = () => {},
+  // Takes a line out (swipe, Remove, or − at one); the page offers Undo.
+  onRemove = () => {},
+  // The page's "Removed Latte · Undo" toast, shown inside the sheet while it is open.
+  undo = null,
   onClose,
   onPlace,
   total,
@@ -60,10 +67,17 @@ function OpenCartSheet({
   const present = useIsPresent();
   const fadeIn = useEnter({ opacity: 0 }, { opacity: 1 });
   const slideUp = useEnter({ y: "100%" }, { y: 0 });
-  const lineIn = useEnter({ opacity: 0, y: 8 }, { opacity: 1, y: 0 });
-  const bump = useEnter({ scale: 1.35 }, { scale: 1 });
   const drag = useDragControls();
   const reduceMotion = useReducedMotion();
+  // Lines already in the cart when it opened don't play the "new line" entrance; later ones do.
+  const openedWith = useRef(new Set(lines.map((line) => line.key)));
+  // Emptied while open: show the empty cup, then close after 1.2 s unless the guest touches the sheet.
+  const [emptyCloseArmed, setEmptyCloseArmed] = useState(true);
+  useEffect(() => {
+    if (lines.length > 0 || !emptyCloseArmed) return undefined;
+    const timer = setTimeout(() => onCloseRef.current(), 1200);
+    return () => clearTimeout(timer);
+  }, [lines.length, emptyCloseArmed]);
   const startDrag = (event) => {
     if (!placingRef.current) drag.start(event);
   };
@@ -163,6 +177,7 @@ function OpenCartSheet({
         aria-labelledby="cart-sheet-title"
         ref={sheetRef}
         onClick={(event) => event.stopPropagation()}
+        onPointerDown={() => lines.length === 0 && setEmptyCloseArmed(false)}
       >
         {/* The grab handle: drag it (or the header) down to close. */}
         <div className="sheet-handle" onPointerDown={startDrag} aria-hidden="true">
@@ -179,81 +194,57 @@ function OpenCartSheet({
         </header>
 
         <div className="sheet-body">
-          <p className="sheet-summary">
-            {itemCount} {itemCount === 1 ? "item" : "items"} · check your order before sending it
-          </p>
+          {lines.length > 0 && (
+            <p className="sheet-summary">
+              {itemCount} {itemCount === 1 ? "item" : "items"} · check your order before sending it
+            </p>
+          )}
+          {lines.length === 0 ? (
+            <div className="cart-empty" role="status">
+              <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true" focusable="false">
+                <path d="M14 22h30l-3 28a5 5 0 0 1-5 4.5H22a5 5 0 0 1-5-4.5L14 22Z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+                <path d="M44 27h4a6 6 0 0 1 0 12h-5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                <path d="M24 10c-2 3 2 5 0 8M32 8c-2 3 2 5 0 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.5" />
+              </svg>
+              <p>Your order is empty</p>
+            </div>
+          ) : (
           <ul className="sheet-lines">
-            <AnimatePresence initial={false}>
-            {lines.map((line) => {
-              const id = line.item.id;
-              const itemNote = itemNotes[id] || "";
-              const noteOpen = editingNote === id || Boolean(itemNote);
-              const noteField = `item-note-${id}`;
-              return (
-              <m.li key={id} className="sheet-line" {...lineIn} exit={LINE_EXIT} transition={SNAPPY}>
-                <div className="sheet-line-text">
-                  <p className="sheet-line-name">{line.item.name}</p>
-                  {/* The unit price only earns its line when there is more than one; at a quantity of
-                      one it would repeat the line total word for word. */}
-                  {line.qty > 1 && <p className="muted small">{money(line.item.priceCents)} each</p>}
-                  {noteOpen ? (
-                    <label className="sheet-item-note" htmlFor={noteField}>
-                      <span className="sr-only">Note for {line.item.name}</span>
-                      <input
-                        id={noteField}
-                        type="text"
-                        maxLength={120}
-                        autoComplete="off"
-                        placeholder="e.g. less sugar, no onion"
-                        value={itemNote}
-                        autoFocus={editingNote === id && !itemNote}
-                        onChange={(event) => onItemNote(id, event.target.value)}
-                        onBlur={() => {
-                          if (!itemNote.trim()) setEditingNote(null);
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <button type="button" className="link-btn sheet-add-note" onClick={() => setEditingNote(id)}>
-                      + Add a note
-                    </button>
-                  )}
-                </div>
-                <div className="stepper">
-                  <button
-                    type="button"
-                    onClick={() => onQty(line.item.id, line.qty - 1)}
-                    aria-label={`Remove one ${line.item.name}`}
-                  >
-                    −
-                  </button>
-                  <span aria-live="polite">
-                    <m.span key={line.qty} className="qty-num" {...bump} transition={SNAPPY}>
-                      {line.qty}
-                    </m.span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onQty(line.item.id, line.qty + 1)}
-                    aria-label={`Add one ${line.item.name}`}
-                  >
-                    +
-                  </button>
-                </div>
-                <span className="sheet-line-price">{money(line.item.priceCents * line.qty)}</span>
-              </m.li>
-              );
-            })}
+            <AnimatePresence initial={false} mode="popLayout">
+              {lines.map((line) => (
+                <CartLine
+                  key={line.key}
+                  line={line}
+                  isNew={!openedWith.current.has(line.key)}
+                  note={itemNotes[line.key] || ""}
+                  noteOpen={editingNote === line.key || Boolean(itemNotes[line.key])}
+                  onOpenNote={() => setEditingNote(line.key)}
+                  onCloseNote={() => setEditingNote(null)}
+                  onNote={onItemNote}
+                  onQty={onQty}
+                  onEdit={onEditLine}
+                  onRemove={onRemove}
+                />
+              ))}
+              {/* Savings slide in green from the right; the total below ticks down to match. */}
+              {discountLines.map((line) => (
+                <m.li
+                  key={`discount-${line.key}`}
+                  className="sheet-line sheet-line-discount"
+                  initial={reduceMotion ? false : { opacity: 0, x: 32 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, x: 32 }}
+                  transition={reduceMotion ? { duration: 0 } : SNAPPY}
+                >
+                  <div className="sheet-line-text">
+                    <p className="sheet-line-name">🎁 {line.name}</p>
+                  </div>
+                  <span className="sheet-line-price">{line.priceCents < 0 ? `−${money(-line.priceCents)}` : money(0)}</span>
+                </m.li>
+              ))}
             </AnimatePresence>
-            {discountLines.map((line) => (
-              <li key={line.key} className="sheet-line sheet-line-discount">
-                <div className="sheet-line-text">
-                  <p className="sheet-line-name">🎁 {line.name}</p>
-                </div>
-                <span className="sheet-line-price">{line.priceCents < 0 ? `−${money(-line.priceCents)}` : money(0)}</span>
-              </li>
-            ))}
           </ul>
+          )}
 
           {loyaltySlot}
 
@@ -292,15 +283,18 @@ function OpenCartSheet({
           {payOnline && testMode && <TestModeNotice />}
           <div className="sheet-total">
             <span className="muted">Total</span>
-            <strong>{money(total)}</strong>
+            <strong aria-live="polite" aria-atomic="true">
+              <Roll value={total} text={money(total)} />
+            </strong>
           </div>
+          {undo}
           <MotionButton
-            className="btn primary"
+            className={placing ? "btn primary is-pending" : "btn primary"}
             primary
             arrow={false}
             status={placing ? "busy" : "idle"}
             onClick={onPlace}
-            disabled={lines.length === 0 || orderingClosed}
+            disabled={lines.length === 0 || orderingClosed || lines.some((line) => line.problem)}
           >
             {placing ? "Sending…" : payOnline ? "Send order & pay" : "Send order"}
           </MotionButton>

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS, POST_MIGRATIONS, SCHEMA } from "../worker/db.js";
 import { resolveItemImage } from "../src/lib/menuImages.js";
-import { DEMO_CAFE, DEMO_MENU, DEMO_SLUG, DEMO_TABLES, buildDemoStatements } from "../scripts/demo-cafe.mjs";
+import { DEMO_CAFE, DEMO_MENU, DEMO_OPTION_GROUPS, DEMO_SLUG, DEMO_TABLES, buildDemoStatements } from "../scripts/demo-cafe.mjs";
 
 function freshDb() {
   const db = new DatabaseSync(":memory:");
@@ -38,6 +38,10 @@ function seedOtherCafe(db) {
   db.exec(`INSERT INTO order_items (order_id, menu_item_id, name, price_cents, qty) VALUES ('CC-1', 1, 'Flat White', 15000, 1)`);
   db.exec(`INSERT INTO checkout_claims (cafe_id, idempotency_key, fingerprint, order_id, created_at, updated_at) VALUES (1, 'key-1', 'fp', 'CC-1', 'x', 'x')`);
   db.exec(`INSERT INTO owner_sessions (session_id, cafe_id, created, expires) VALUES ('sess-1', 1, 1, 2)`);
+  // Its own "Size" group, named like the demo's, so a name lookup that forgot the café would collide.
+  db.exec(`INSERT INTO option_groups (id, cafe_id, name, type, required, min_select, max_select) VALUES (1, 1, 'Size', 'single', 1, 1, 1)`);
+  db.exec(`INSERT INTO options (cafe_id, group_id, name, price_delta_cents, is_default) VALUES (1, 1, 'Large', 3000, 0)`);
+  db.exec(`INSERT INTO item_option_groups (item_id, group_id, cafe_id) VALUES (1, 1, 1)`);
 }
 
 // Every row in every table, so "nothing else changed" is checked across the whole database.
@@ -142,4 +146,26 @@ test("running the reset twice in a row gives the same demo café", () => {
     orders: snap.orders,
   });
   assert.deepEqual(visible(twice), visible(once));
+});
+
+test("the demo café gets its option groups, attached only to its own items", () => {
+  const db = freshDb();
+  seedOtherCafe(db);
+  runReset(db);
+  runReset(db);
+  const demoId = db.prepare("SELECT id FROM cafes WHERE slug = ?").get(DEMO_SLUG).id;
+  const groups = db.prepare("SELECT * FROM option_groups WHERE cafe_id = ? ORDER BY sort").all(demoId);
+  assert.deepEqual(groups.map((g) => g.name), DEMO_OPTION_GROUPS.map((g) => g[0]));
+  const latte = db
+    .prepare("SELECT g.name FROM item_option_groups l JOIN option_groups g ON g.id = l.group_id JOIN menu_items m ON m.id = l.item_id WHERE m.cafe_id = ? AND m.name = 'Filter Coffee' ORDER BY l.sort")
+    .all(demoId)
+    .map((r) => r.name);
+  assert.deepEqual(latte, ["Size", "Milk", "Sugar level", "Add-ons"]);
+  // Every option sits in a group of the same café, and every link joins an item and group of that café.
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM options o JOIN option_groups g ON g.id = o.group_id WHERE o.cafe_id != g.cafe_id").get().n, 0);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM item_option_groups l JOIN menu_items m ON m.id = l.item_id JOIN option_groups g ON g.id = l.group_id WHERE l.cafe_id != m.cafe_id OR l.cafe_id != g.cafe_id").get().n,
+    0
+  );
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM options WHERE cafe_id = 1").get().n, 1, "the other café keeps its option");
 });
