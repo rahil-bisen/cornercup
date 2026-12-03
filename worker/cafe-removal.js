@@ -24,6 +24,7 @@ export const CAFE_RATE_LIMIT_PREFIXES = [
   "loyaltycode",
   "loyaltyusual",
   "ownerclaim",
+  "locout",
 ];
 
 export function rateLimitPrefixes(cafeId) {

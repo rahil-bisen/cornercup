@@ -929,6 +929,20 @@ export default {
       return json({ ok: true });
     }
 
+    // Test-only: the café's location-check settings, written directly.
+    if (url.pathname === "/cafe-location") {
+      await env.DB.prepare("UPDATE cafes SET location_lat = ?, location_lng = ?, location_radius_m = ?, location_check = ? WHERE id = ?")
+        .bind(
+          body.lat ?? null,
+          body.lng ?? null,
+          Number(body.radius ?? 150),
+          String(body.check || "pay_at_counter_only"),
+          Number(body.cafeId)
+        )
+        .run();
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/order-count") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ?").bind(Number(body.cafeId)).first();
       return json({ count: Number(row.n) });

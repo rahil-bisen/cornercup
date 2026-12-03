@@ -213,10 +213,10 @@ export function orderInsertStatement(env, p) {
   return env.DB.prepare(
     "INSERT INTO orders (id, cafe_id, table_id, table_label, note, status, total_cents, " +
       "payment_method, payment_status, queue_no, business_date, idempotency_key, fingerprint, track_nonce, " +
-      "track_hash, created_at, updated_at) " +
+      "track_hash, location_verdict, location_distance_m, created_at, updated_at) " +
       "SELECT ?, ?, ?, ?, ?, 'new', ?, ?, 'unpaid', " +
       DAILY_NUMBER +
-      ", ?, ?, ?, ?, ?, ?, ?" +
+      ", ?, ?, ?, ?, ?, ?, ?, ?, ?" +
       guard
   ).bind(
     p.id,
@@ -235,6 +235,8 @@ export function orderInsertStatement(env, p) {
     p.fingerprint,
     p.trackNonce == null ? null : p.trackNonce,
     p.trackHash == null ? null : p.trackHash,
+    p.locationVerdict == null ? null : p.locationVerdict,
+    p.locationDistanceM == null ? null : p.locationDistanceM,
     p.now,
     p.now,
     p.cafeId,

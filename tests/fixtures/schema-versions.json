@@ -4,5 +4,6 @@
   "3": "02ed294c66f856d8319c34eb8c5faf6dafd96caa468742456bc63002d1ec1bf4",
   "4": "004f0396222ed2155dcad4e37ffbcb64abf105198c5f3200b46afc74092053fc",
   "5": "4f07ade9e5fb3d08f2af64f81fce93260a9c723fe407d1d72414430c702da51c",
+  "6": "f1ef8b3ad34a71b75797c8f38ed3efbcec029665df1bc97751aa6229353290f3",
   "_comment": "One entry per SCHEMA_VERSION in worker/db.js: the sha256 of JSON.stringify({ schema: SCHEMA, migrations: MIGRATIONS, post: POST_MIGRATIONS }). tests/schema.version.test.mjs explains when to add one."
 }
