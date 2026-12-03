@@ -87,6 +87,7 @@ export function deleteStatements(env, { cafeId, now, subject, detail, csrfKeyHas
     env.DB.prepare("INSERT INTO operator_audit (cafe_id, action, subject, detail, created) VALUES (?, 'delete_cafe', ?, ?, ?)")
       .bind(id, subject, detail, now),
     env.DB.prepare("DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE cafe_id = ?)").bind(id),
+    env.DB.prepare("DELETE FROM order_additions WHERE cafe_id = ?").bind(id),
     env.DB.prepare("DELETE FROM orders WHERE cafe_id = ?").bind(id),
     env.DB.prepare("DELETE FROM checkout_claims WHERE cafe_id = ?").bind(id),
     env.DB.prepare("DELETE FROM menu_items WHERE cafe_id = ?").bind(id),

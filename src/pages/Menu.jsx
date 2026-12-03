@@ -1,5 +1,5 @@
 import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, cafePath, cafeSlug } from "../lib/api.js";
 import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../lib/config.js";
 import CafeNotFound from "../components/CafeNotFound.jsx";
@@ -26,11 +26,21 @@ import { addToCart, itemGroups, lineKey, migrateCart, replaceLine, resolveLines,
 import UsualCard from "../components/UsualCard.jsx";
 import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
 import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
+import { clearActiveOrder, readActiveOrder, writeActiveOrder } from "../lib/activeOrder.js";
+import { orderLabel } from "../lib/orderNumber.js";
 
 export default function Menu() {
   const { tableId: routeTable } = useParams();
   const [search] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  // "Add something else" opens the menu attached to the guest's open order (remembered on this device):
+  // the cart then joins that order and keeps its number. The guest can detach and order separately.
+  const [adding, setAdding] = useState(() => {
+    const entry = readActiveOrder(cafeSlug());
+    return entry && location.state && location.state.addTo === entry.orderId ? entry : null;
+  });
+  const addingLabel = adding ? orderLabel({ id: adding.orderId, queueNo: adding.queueNo }) : "";
   const queryTable = search.get("table");
   const linkTable = routeTable || queryTable;
   const cafeKey = cafeSlug() || "cafe";
@@ -363,7 +373,8 @@ export default function Menu() {
   }, [loyaltyOn, savedPhone]);
   const loyaltyPhone = loyaltyOn ? savedPhone || cleanMobile(phoneInput) : null;
   const autoOffer = card && card.offer && !useReward && !typedOffer ? card.offer : null;
-  const discountLines = loyaltyOn
+  // Rewards and offers belong to a new order, never to items added to one.
+  const discountLines = loyaltyOn && !adding
     ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer || autoOffer, subtotalCents: total })
     : [];
   const cartTotal = total + discountLines.reduce((sum, line) => sum + line.priceCents, 0);
@@ -576,8 +587,42 @@ export default function Menu() {
     }
   }, [checkoutKey]);
 
+  // Items for the attached order: same lines, its own retry-safe key, and the order's tracking token.
+  const addToOrder = async () => {
+    const addKey = `${checkoutKey}:add:${adding.orderId}`;
+    const body = JSON.stringify({ items: buildCheckoutPayload().items });
+    setPlacing(true);
+    try {
+      const attempt = openCheckout(addKey, body);
+      const payload = await api(`/api/orders/${encodeURIComponent(adding.orderId)}/items`, {
+        method: "POST",
+        headers: { "Idempotency-Key": attempt.key, "x-order-token": adding.trackToken },
+        body: attempt.body,
+      });
+      clearCheckout(addKey);
+      localStorage.removeItem(cartKey);
+      setCart({});
+      setItemNotes({});
+      setSheetOpen(false);
+      navigate(orderLink(payload.order, adding.trackToken, adding.tableId));
+    } catch (err) {
+      if (err && (err.code === "idempotency_key_reused" || err.code === "order_closed")) clearCheckout(addKey);
+      if (err && err.code === "order_closed") {
+        // Served, cancelled or yesterday's: the same cart goes in as a new order on the next tap.
+        clearActiveOrder(cafeSlug(), adding.orderId);
+        setAdding(null);
+        setPlaceError(`Order ${addingLabel} is closed, so these items will go in as a new order. Tap the button again to send them.`);
+      } else {
+        setPlaceError(err.message);
+      }
+    } finally {
+      setPlacing(false);
+    }
+  };
+
   const placeOrder = async () => {
     setPlaceError("");
+    if (adding) return addToOrder();
     if (!activeTable && !counterService) {
       setPlaceError("Pick your table first — the kitchen needs to know where to bring it.");
       return;
@@ -622,6 +667,7 @@ export default function Menu() {
       });
 
       clearCheckout(checkoutKey);
+      writeActiveOrder(cafeSlug(), payload.order, payload.trackToken, activeTable);
       localStorage.removeItem(cartKey);
       setCart({});
       setNote("");
@@ -745,6 +791,17 @@ export default function Menu() {
           <small>{counterService ? "Counter service" : "Dine-in"}</small>
         </div>
       </header>
+
+      {adding && (
+        <div className="adding-banner" role="status">
+          <span>
+            Adding to <strong>Order {addingLabel}</strong>
+          </span>
+          <button type="button" className="link-btn" onClick={() => setAdding(null)}>
+            Start a separate order
+          </button>
+        </div>
+      )}
 
       {!data && !error && (
         <>
@@ -937,7 +994,7 @@ export default function Menu() {
               <span className="cart-count">
                 <Roll value={itemCount} />
               </span>
-              <span className="cart-label">{itemCount === 1 ? "item" : "items"} in your order</span>
+              <span className="cart-label">{adding ? `Add to Order ${addingLabel}` : `${itemCount === 1 ? "item" : "items"} in your order`}</span>
               <span className="cart-total">
                 <Roll value={total} text={money(total)} />
               </span>
@@ -991,7 +1048,8 @@ export default function Menu() {
             open={sheetOpen}
             lines={lines}
             note={note}
-            onNote={setNote}
+            // Additions carry no order-wide note, so the box is hidden rather than silently dropped.
+            onNote={adding ? null : setNote}
             itemNotes={itemNotes}
             onItemNote={setItemNote}
             onQty={setQty}
@@ -1000,10 +1058,11 @@ export default function Menu() {
             undo={sheetOpen ? undoToast : null}
             onClose={() => setSheetOpen(false)}
             onPlace={placeOrder}
+            placeLabel={adding ? `Add to Order ${addingLabel}` : ""}
             total={cartTotal}
             discountLines={discountLines}
             loyaltySlot={
-              loyaltyOn ? (
+              loyaltyOn && !adding ? (
                 <CartLoyalty
                   config={config}
                   card={card}

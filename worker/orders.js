@@ -375,3 +375,61 @@ export function counterPaymentStatement(env, { cafeId, orderId, now }) {
       "WHERE id = ? AND cafe_id = ? AND payment_status IN ('unpaid', 'submitted', 'failed')"
   ).bind(now, orderId, cafeId);
 }
+
+/* ------------------------------------------------------ adding to an order */
+
+// Money already taken on a ticket (as in api.js PAID_SQL), for statements on the orders row itself.
+const ROW_PAID_SQL = "(payment_status = 'confirmed' OR (payment_status = 'counter' AND paid_at IS NOT NULL))";
+
+// The whole addition as one transaction. B1 writes the addition row only while the order is still
+// open, from today, and exactly as the request read it (payment status, payment ref and round): a
+// payment or another addition that landed in between makes it write nothing, and the guarded
+// statements after it then write nothing either. A replayed key hits the primary key and is ignored,
+// and its old row carries another request's lease, so a retry can never add the items twice.
+// The daily number is never touched: the order keeps its id and queue_no.
+export function addItemsBatch(env, p) {
+  const mine = "SELECT 1 FROM order_additions WHERE order_id = ? AND idempotency_key = ? AND lease = ?";
+  return [
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO order_additions (order_id, cafe_id, idempotency_key, fingerprint, lease, add_round, added_cents, prev_payment, created_at) " +
+        "SELECT id, cafe_id, ?, ?, ?, add_round + 1, ?, " +
+        `CASE WHEN ${ROW_PAID_SQL} THEN json_object('method', payment_method, 'status', payment_status, 'ref', payment_ref, 'txn', payment_txn, 'paidAt', paid_at, 'cents', total_cents - paid_cents) ELSE NULL END, ? ` +
+        "FROM orders WHERE id = ? AND cafe_id = ? AND status NOT IN ('served', 'cancelled') AND business_date = ? " +
+        "AND payment_status = ? AND COALESCE(payment_ref, '') = ? AND add_round = ?"
+    ).bind(p.key, p.fingerprint, p.lease, p.addedCents, p.now, p.orderId, p.cafeId, p.businessDate, p.seen.paymentStatus, p.seen.paymentRef || "", p.seen.round),
+    ...p.items.map((item) =>
+      env.DB.prepare(
+        "INSERT INTO order_items (order_id, menu_item_id, name, emoji, price_cents, qty, note, serve_instantly, options, line_key, add_round) " +
+          `SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, add_round FROM order_additions WHERE order_id = ? AND idempotency_key = ? AND lease = ?`
+      ).bind(
+        p.orderId,
+        item.menuItemId,
+        item.name,
+        item.emoji,
+        item.priceCents,
+        item.qty,
+        item.note || "",
+        item.serveInstantly ? 1 : 0,
+        item.options && item.options.length ? JSON.stringify(item.options) : null,
+        item.lineKey || null,
+        p.orderId,
+        p.key,
+        p.lease
+      )
+    ),
+    // SQLite evaluates every SET against the row as it was, so each CASE sees the old payment state.
+    // A paid order becomes unpaid for the new items only: paid_cents keeps what was already paid. An
+    // unpaid order's gateway reference is dropped (the caller has closed it), so the next Pay creates
+    // one for the new total. A ticket the kitchen was working on goes back to "preparing".
+    env.DB.prepare(
+      "UPDATE orders SET " +
+        `paid_cents = CASE WHEN ${ROW_PAID_SQL} THEN total_cents ELSE paid_cents END, ` +
+        `payment_status = CASE WHEN ${ROW_PAID_SQL} THEN 'unpaid' ELSE payment_status END, ` +
+        `paid_at = CASE WHEN ${ROW_PAID_SQL} THEN NULL ELSE paid_at END, ` +
+        `payment_ref = CASE WHEN ${ROW_PAID_SQL} THEN payment_ref ELSE NULL END, ` +
+        "total_cents = total_cents + ?, add_round = add_round + 1, items_added = 1, " +
+        "status = CASE WHEN status IN ('preparing', 'ready') THEN 'preparing' ELSE status END, updated_at = ? " +
+        `WHERE id = ? AND cafe_id = ? AND EXISTS (${mine})`
+    ).bind(p.addedCents, p.now, p.orderId, p.cafeId, p.orderId, p.key, p.lease),
+  ];
+}

@@ -248,7 +248,7 @@ test("Stage 3B: menu photography columns are nullable, additive and re-runnable"
   // never touches the table.
   assert.deepEqual(
     columns(legacy, "order_items"),
-    [...orderItemColumnsBefore, "note", "serve_instantly", "options", "line_key"],
+    [...orderItemColumnsBefore, "note", "serve_instantly", "options", "line_key", "add_round"],
     "order_items is not touched by the photography migration"
   );
 

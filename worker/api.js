@@ -4,6 +4,7 @@ import { SEED_MENU, isIdempotencyIndexReady } from "./db.js";
 import {
   CLAIM_LEASE_MS,
   abandonClaimStatement,
+  addItemsBatch,
   claimReadStatement,
   claimStatement,
   commitClaimStatement,
@@ -478,6 +479,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
     }
     if (method === "GET" && path.length === 2) return getOrder(request, env, cafe, path[1]);
     if (method === "POST" && path.length === 3 && path[2] === "payment") return submitPayment(request, env, cafe, path[1]);
+    if (method === "POST" && path.length === 3 && path[2] === "items") return addOrderItems(request, env, cafe, path[1], ctx);
     if (method === "POST" && path.length === 4 && path[2] === "payment" && path[3] === "razorpay") {
       return createRazorpayPayment(request, env, cafe, path[1]);
     }
@@ -1280,7 +1282,7 @@ function lineOptions(text) {
 
 async function orderPayload(env, cafe, orderId) {
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_label, o.status, o.total_cents, o.payment_method, o.payment_status, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
+    "SELECT o.id, o.table_label, o.status, o.total_cents, o.paid_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.business_date, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(orderId, cafe.id)
@@ -1289,12 +1291,13 @@ async function orderPayload(env, cafe, orderId) {
   if (!order) return null;
 
   const { results: items } = await env.DB.prepare(
-    "SELECT name, emoji, price_cents, qty, note, options FROM order_items WHERE order_id = ? ORDER BY id ASC"
+    "SELECT name, emoji, price_cents, qty, note, options, add_round FROM order_items WHERE order_id = ? ORDER BY id ASC"
   )
     .bind(orderId)
     .all();
 
   return {
+    ...guestBalance(cafe, order),
     id: order.id,
     // The café's public name, so the tracking page can title its tab without a second request, and
     // the owner's usual wait in minutes (0 = not stated) so it can show an estimate.
@@ -1316,7 +1319,24 @@ async function orderPayload(env, cafe, orderId) {
       qty: item.qty,
       note: item.note || "",
       options: lineOptions(item.options),
+      round: Number(item.add_round) || 0,
     })),
+  };
+}
+
+// What the guest sees of an order that grew: what was already paid, what is owed now, and whether
+// "Add something else" can still join this order (today's, not served or cancelled).
+function guestBalance(cafe, order) {
+  const paid = order.payment_status === "confirmed" || (order.payment_status === "counter" && Boolean(order.paid_at));
+  const paidCents = paid ? Number(order.total_cents) : Number(order.paid_cents) || 0;
+  return {
+    paidCents,
+    dueCents: Number(order.total_cents) - paidCents,
+    businessDate: order.business_date || null,
+    canAddItems:
+      order.status !== "served" &&
+      order.status !== "cancelled" &&
+      order.business_date === cafeDay(Date.now(), cafeSettings(cafe).tzOffsetMin).businessDate,
   };
 }
 
@@ -1805,7 +1825,7 @@ async function getOrder(request, env, cafe, id) {
 
   // The guest sees the café-facing table number, not the internal row id.
   const order = await env.DB.prepare(
-    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.created_at, o.auto_advanced, t.number AS table_number " +
+    "SELECT o.id, o.table_id, o.table_label, o.note, o.status, o.total_cents, o.paid_cents, o.payment_method, o.payment_status, o.paid_at, o.queue_no, o.business_date, o.created_at, o.auto_advanced, t.number AS table_number " +
       "FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE o.id = ? AND o.cafe_id = ?"
   )
     .bind(id, cafe.id)
@@ -1814,13 +1834,14 @@ async function getOrder(request, env, cafe, id) {
   if (!order) return json({ error: "We couldn't find that order." }, 404);
 
   const { results: items } = await env.DB.prepare(
-    "SELECT name, emoji, price_cents, qty, note, options FROM order_items WHERE order_id = ? ORDER BY id ASC"
+    "SELECT name, emoji, price_cents, qty, note, options, add_round FROM order_items WHERE order_id = ? ORDER BY id ASC"
   )
     .bind(id)
     .all();
 
   return json({
     order: {
+      ...guestBalance(cafe, order),
       id: order.id,
       // As in orderPayload: the public café name for the tab title, and the owner's usual wait.
       cafeName: cafe.name,
@@ -1842,12 +1863,154 @@ async function getOrder(request, env, cafe, id) {
         priceCents: item.price_cents,
         qty: item.qty,
         note: item.note || "",
-      options: lineOptions(item.options),
+        options: lineOptions(item.options),
+        round: Number(item.add_round) || 0,
       })),
       // The stamp card for the paid screen, only to the holder of this order's token. Never the number.
       loyalty: await orderLoyalty(env, cafe.id, order.id, new Date().toISOString()).catch(() => null),
     },
   });
+}
+
+// "Add something else": more items on the guest's own open order, which keeps its id and number.
+// The same tracking token as getOrder, the same item and price checks as createOrder, and an
+// Idempotency-Key so a double tap or a retry adds the items once. Only today's orders that are not
+// served or cancelled take additions; anything else gets code "order_closed" and the browser sends a
+// normal new order instead.
+async function addOrderItems(request, env, cafe, id, ctx) {
+  const authorised = await authorisedOrder(env, cafe, id, readTrackToken(request));
+  if (!authorised) return json({ error: "We couldn't find that order." }, 404);
+
+  const key = (request.headers.get("idempotency-key") || "").trim();
+  if (!key || key.length > 100) return json({ error: "That checkout key isn't valid.", code: "invalid_key" }, 400);
+  const body = await readJson(request, BODY_LIMITS.checkout);
+  if (!body) return json({ error: "We couldn't read that order." }, 400);
+
+  // Only the items count: an addition has no table, note, payment method or loyalty of its own.
+  const normalized = normalizeCheckoutBody({ items: body.items }, { counter: true });
+  if (normalized.error === "empty") return json({ error: "Your order is empty." }, 400);
+  if (normalized.error === "too_many") return json({ error: "That's a big order — please split it into two." }, 400);
+  if (normalized.error) return json({ error: "One of those items isn't valid." }, 400);
+  const fingerprint = await orderFingerprint({
+    cafeId: cafe.id,
+    counter: true,
+    note: `add:${authorised.id}`,
+    paymentMethod: "add",
+    lines: normalized.lines,
+  });
+
+  const replayed = () => orderPayload(env, cafe, authorised.id).then((order) => json({ order }, 200));
+  const earlier = () =>
+    env.DB.prepare("SELECT fingerprint FROM order_additions WHERE order_id = ? AND idempotency_key = ?").bind(authorised.id, key).first();
+  const prior = await earlier();
+  if (prior) return prior.fingerprint === fingerprint ? replayed() : keyReusedResponse();
+
+  const closed = () =>
+    json({ error: "This order is closed, so new items can't join it. They'll go in as a new order.", code: "order_closed" }, 409);
+  const readOrder = () =>
+    env.DB.prepare(
+      "SELECT id, table_id, table_label, status, total_cents, paid_cents, payment_status, payment_method, payment_ref, paid_at, add_round, business_date FROM orders WHERE id = ? AND cafe_id = ?"
+    )
+      .bind(authorised.id, cafe.id)
+      .first();
+  let order = await readOrder();
+  const today = cafeDay(Date.now(), cafeSettings(cafe).tzOffsetMin).businessDate;
+  const isClosed = (row) => !row || row.status === "served" || row.status === "cancelled" || row.business_date !== today;
+  if (isClosed(order)) return closed();
+
+  // Same checks and prices as a new order: on this café's menu, available, options valid, priced here.
+  const ids = [...normalized.wanted.keys()];
+  const { results: menuRows } = await env.DB.prepare(
+    `SELECT id, name, emoji, price_cents, available, serve_instantly FROM menu_items WHERE id IN (${ids.map(() => "?").join(",")}) AND cafe_id = ?`
+  )
+    .bind(...ids, cafe.id)
+    .all();
+  if (menuRows.length !== ids.length) return json({ error: "One of those items is no longer on the menu." }, 400);
+  const soldOut = menuRows.find((row) => !row.available);
+  if (soldOut) return json({ error: `${soldOut.name} just sold out — please remove it to continue.` }, 409);
+  const rowsById = new Map(menuRows.map((row) => [row.id, row]));
+  const pricing = await priceCheckoutLines(env, cafe.id, normalized.lines, rowsById);
+  if (pricing.error) return json({ error: pricing.error, code: "options" }, 409);
+  const addedCents = pricing.priced.reduce((sum, line) => sum + line.unitCents * line.qty, 0);
+  const items = pricing.priced.map((line) => {
+    const row = rowsById.get(line.itemId);
+    return {
+      menuItemId: row.id,
+      name: row.name,
+      emoji: row.emoji,
+      priceCents: line.unitCents,
+      qty: line.qty,
+      note: line.note,
+      serveInstantly: Boolean(row.serve_instantly),
+      options: line.snapshot,
+      lineKey: line.snapshot.length ? line.key : null,
+    };
+  });
+
+  // An online payment for the old total must never be able to complete after the total changes. A
+  // Cashfree order that is still open is checked first (a payment that already succeeded is recorded)
+  // and then closed; one still going through means "wait". Razorpay (rollback only) is not reopened.
+  const paidNow = order.payment_status === "confirmed" || (order.payment_status === "counter" && order.paid_at);
+  const inFlight = () => json({ error: "Your payment is still going through. Please wait a moment, then add your items.", code: "payment_in_progress" }, 409);
+  const claimKey = `payclaim:cashfree:${cafe.id}:${order.id}`;
+  let claimOwner = null;
+  if (!paidNow && order.payment_ref && (order.payment_method !== "cashfree" || paymentProvider(env) !== "cashfree")) return inFlight();
+  if (!paidNow && paymentProvider(env) === "cashfree") {
+    // The same claim a Cashfree payment creation holds, kept through the write, so no payment can be
+    // created (or its reference saved) for the old total while the total changes.
+    claimOwner = await claimPaymentCreation(env, claimKey, PAYMENT_CLAIM_TTL_MS);
+    if (!claimOwner) return inFlight();
+  }
+  try {
+    if (claimOwner && order.payment_ref) {
+      const settled = await settleCashfreeOrder(env, cafe, order, ctx, "add-items");
+      if (settled.unreachable) return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
+      if (settled.status !== "confirmed") {
+        if (settled.state === "PENDING") return inFlight();
+        const ended = await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref)}`, {
+          method: "PATCH",
+          body: { order_status: "TERMINATED" },
+        });
+        if (!ended.ok) return inFlight();
+      }
+      order = await readOrder();
+      if (isClosed(order)) return closed();
+    }
+
+    const now = new Date().toISOString();
+    const lease = crypto.randomUUID();
+    // Another guest's addition landing first only moves the round on with payment unchanged, so that
+    // is retried with the new round. Anything else changing needs a fresh request.
+    for (let attempt = 0; ; attempt += 1) {
+      const results = await env.DB.batch(
+        addItemsBatch(env, {
+          orderId: order.id,
+          cafeId: cafe.id,
+          key,
+          fingerprint,
+          lease,
+          now,
+          addedCents,
+          businessDate: today,
+          seen: { paymentStatus: order.payment_status, paymentRef: order.payment_ref, round: Number(order.add_round) || 0 },
+          items,
+        })
+      );
+      if (Number(results[0] && results[0].meta && results[0].meta.changes) === 1) {
+        return json({ order: await orderPayload(env, cafe, order.id) }, 201);
+      }
+      // Nothing was written. The same key won a race (a replay), or the order changed under us.
+      const raced = await earlier();
+      if (raced) return raced.fingerprint === fingerprint ? replayed() : keyReusedResponse();
+      const latest = await readOrder();
+      if (isClosed(latest)) return closed();
+      const onlyRound = latest.payment_status === order.payment_status && (latest.payment_ref || "") === (order.payment_ref || "");
+      if (!onlyRound || attempt >= 4) return json({ error: "Your order was just updated. Please try again.", code: "order_changed" }, 409);
+      order = latest;
+    }
+  } finally {
+    if (claimOwner) await releasePaymentClaim(env, claimKey, claimOwner);
+  }
 }
 
 // Besides paying online, a guest can choose to settle at the counter. There is no "I've paid"
@@ -1935,7 +2098,7 @@ async function createRazorpayPayment(request, env, cafe, id) {
   // The amount charged is this row's total: the same number the guest was quoted. Verification later
   // compares the captured amount against it again.
   const order = await env.DB.prepare(
-    "SELECT id, table_label, status, total_cents, payment_status, payment_method, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
+    "SELECT id, table_label, status, total_cents, paid_cents, payment_status, payment_method, payment_ref FROM orders WHERE id = ? AND cafe_id = ?"
   )
     .bind(id, cafe.id)
     .first();
@@ -1943,6 +2106,9 @@ async function createRazorpayPayment(request, env, cafe, id) {
   if (!order) return json({ error: "We couldn't find that order." }, 404);
   if (order.payment_status === "confirmed") return json({ error: "This order is already paid." }, 409);
   if (order.status === "cancelled") return json({ error: "This order was cancelled by the café." }, 409);
+  // Razorpay is the rollback gateway and only charges a ticket's full total, so the balance left after
+  // items were added to a paid order is paid at the counter there.
+  if (Number(order.paid_cents) > 0) return json({ error: "Please pay the rest of this order at the counter.", code: "balance_counter" }, 409);
 
   // A retry, a duplicate tap or a reopened Checkout reuses the gateway order already attached to this
   // ticket instead of creating a second payable artefact. Nothing is written and the same id returns.
@@ -2422,7 +2588,25 @@ async function razorpayWebhook(request, env, cafe, ctx) {
 // payment_ref with payment_method 'cashfree' while it waits; once paid, payment_method records how it
 // was paid ("upi"). The browser is never trusted: every confirmation comes from Cashfree's API.
 
-const CASHFREE_ORDER_COLUMNS = "id, table_id, table_label, status, total_cents, payment_status, payment_method, payment_ref";
+const CASHFREE_ORDER_COLUMNS =
+  "id, table_id, table_label, status, total_cents, paid_cents, add_round, payment_status, payment_method, payment_ref";
+
+// What the guest owes online: the total, less what was already paid before items were added.
+function dueCents(order) {
+  return Number(order.total_cents) - (Number(order.paid_cents) || 0);
+}
+
+// The Cashfree order id for what is owed now. Cashfree ids are single-use and fix the amount, so once
+// items were added (round n) the balance gets its own deterministic id "<ticket id>-<n>": a retry for
+// the same round finds the same Cashfree order, and a new round can never reuse an old amount.
+function cashfreeRef(order) {
+  return Number(order.add_round) > 0 ? `${order.id}-${Number(order.add_round)}` : order.id;
+}
+
+// The ticket a Cashfree order id belongs to (ticket ids never contain "-").
+function ticketOfCashfreeRef(ref) {
+  return String(ref).replace(/-\d+$/, "");
+}
 
 function cashfreePaymentPayload(env, order, sessionId) {
   return {
@@ -2430,7 +2614,7 @@ function cashfreePaymentPayload(env, order, sessionId) {
       provider: "cashfree",
       mode: cashfreeTestMode(env) ? "sandbox" : "production",
       paymentSessionId: sessionId,
-      amount: order.total_cents,
+      amount: dueCents(order),
       currency: "INR",
     },
   };
@@ -2444,14 +2628,14 @@ function alreadyPaid() {
 // The checkout session for a Cashfree order that already exists (a retry, a reopened page, or a create
 // that lost a race). A paid one settles here instead of being paid twice.
 async function existingCashfreeSession(env, cafe, order) {
-  const found = await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref || order.id)}`);
+  const found = await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref || cashfreeRef(order))}`);
   if (!found.ok || !found.data) return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
-  if (toPaise(found.data.order_amount) !== order.total_cents) {
+  if (toPaise(found.data.order_amount) !== dueCents(order)) {
     console.error("Cashfree order amount differs from the ticket", { order: order.id });
     return json({ error: "This payment can't be completed online. Please pay at the counter." }, 409);
   }
   if (found.data.order_status === "PAID") {
-    const result = await settleCashfreeOrder(env, cafe, { ...order, payment_ref: order.payment_ref || order.id, payment_method: "cashfree" }, null, "create");
+    const result = await settleCashfreeOrder(env, cafe, { ...order, payment_ref: order.payment_ref || cashfreeRef(order), payment_method: "cashfree" }, null, "create");
     return result.status === "confirmed"
       ? alreadyPaid()
       : json({ error: "This order is already paid.", paymentStatus: result.status }, 409);
@@ -2537,14 +2721,14 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     const origin = url.protocol === "https:" ? url.origin : "https://cornerqr.in";
     const created = await cashfreeApi(env, "/orders", {
       method: "POST",
-      body: cashfreeOrderBody({ order: current, slug: cafe.slug, phone, origin }),
+      body: cashfreeOrderBody({ order: current, slug: cafe.slug, phone, origin, ref: cashfreeRef(current), amountCents: dueCents(current) }),
     });
     let sessionId = created.ok && created.data ? created.data.payment_session_id : null;
     if (!created.ok && created.status === 409) {
       // Cashfree already has this order id (an earlier attempt whose reply was lost): use that one.
-      const persistedRef = await persistCashfreeRef(env, cafe, current.id, claimKey, claimOwner);
+      const persistedRef = await persistCashfreeRef(env, cafe, current, claimKey, claimOwner);
       if (!persistedRef) return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
-      return existingCashfreeSession(env, cafe, { ...current, payment_method: "cashfree", payment_ref: current.id });
+      return existingCashfreeSession(env, cafe, { ...current, payment_method: "cashfree", payment_ref: cashfreeRef(current) });
     }
     if (!created.ok) {
       return created.status === 504
@@ -2555,7 +2739,7 @@ async function createCashfreePayment(request, env, cafe, id, url) {
       console.error("Cashfree order response carried no payment session", { order: current.id });
       return json({ error: "The payment gateway rejected this order. Please try again." }, 502);
     }
-    if (!(await persistCashfreeRef(env, cafe, current.id, claimKey, claimOwner))) {
+    if (!(await persistCashfreeRef(env, cafe, current, claimKey, claimOwner))) {
       return json({ error: "A payment for this order is already being prepared. Please try again in a moment." }, 409);
     }
     return json(cashfreePaymentPayload(env, current, sessionId), 200);
@@ -2565,14 +2749,15 @@ async function createCashfreePayment(request, env, cafe, id, url) {
   }
 }
 
-// Written only while this request still holds the claim, and never onto a paid ticket.
-async function persistCashfreeRef(env, cafe, orderId, claimKey, claimOwner) {
+// Written only while this request still holds the claim, never onto a paid ticket, and only while the
+// ticket is still in the round the Cashfree order was created for.
+async function persistCashfreeRef(env, cafe, order, claimKey, claimOwner) {
   const persisted = await env.DB.prepare(
     "UPDATE orders SET payment_method = 'cashfree', payment_ref = ?, updated_at = ? " +
-      "WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed' " +
+      "WHERE id = ? AND cafe_id = ? AND payment_status != 'confirmed' AND add_round = ? " +
       "AND EXISTS (SELECT 1 FROM rate_limits WHERE key = ? AND owner = ?)"
   )
-    .bind(orderId, new Date().toISOString(), orderId, cafe.id, claimKey, claimOwner)
+    .bind(cashfreeRef(order), new Date().toISOString(), order.id, cafe.id, Number(order.add_round) || 0, claimKey, claimOwner)
     .run();
   return Number(persisted.meta && persisted.meta.changes) === 1;
 }
@@ -2634,7 +2819,7 @@ async function settleCashfreePayment(env, cafe, order, payment, ctx, source) {
       payment: paymentId,
       status: payment.payment_status || null,
       group: payment.payment_group || null,
-      expected: order.total_cents,
+      expected: dueCents(order),
       received: payment.payment_amount ?? null,
     });
     return { status: order.payment_status === "confirmed" ? "confirmed" : order.payment_status, reason, state: payment.payment_status || null };
@@ -2643,7 +2828,7 @@ async function settleCashfreePayment(env, cafe, order, payment, ctx, source) {
   if (payment.payment_status !== "SUCCESS") return refuse("not-success");
   if ((payment.payment_currency || "INR") !== "INR") return refuse("currency-mismatch");
   // Not "at least": exactly what the ticket owes.
-  if (toPaise(payment.payment_amount) !== order.total_cents) return refuse("amount-mismatch");
+  if (toPaise(payment.payment_amount) !== dueCents(order)) return refuse("amount-mismatch");
   const method = paidMethod(payment);
   if (method !== "upi") console.error("Cashfree payment was not UPI; recorded as it was", { order: order.id, group: payment.payment_group || null });
 
@@ -2679,8 +2864,9 @@ async function cashfreeWebhook(request, env, cafe, ctx) {
   const ourOrderId = data.order && data.order.order_id ? String(data.order.order_id) : null;
   if (!ourOrderId) return json({ ok: true, ignored: "no-order-reference" });
 
+  // ourOrderId is the Cashfree order id: the ticket id, or "<ticket>-<round>" for a balance.
   const order = await env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`)
-    .bind(ourOrderId, cafe.id)
+    .bind(ticketOfCashfreeRef(ourOrderId), cafe.id)
     .first();
   if (!order) return json({ ok: true, ignored: "unknown-order" });
   if (order.payment_status === "confirmed") return json({ ok: true, alreadyConfirmed: true });
@@ -2703,7 +2889,7 @@ async function cashfreeWebhook(request, env, cafe, ctx) {
       "UPDATE orders SET payment_status = 'failed', payment_txn = ?, updated_at = ? " +
         `WHERE id = ? AND cafe_id = ? AND payment_ref = ? AND payment_method = 'cashfree' AND ${AWAITING_PAYMENT_SQL}`
     )
-      .bind(payment.cf_payment_id == null ? null : String(payment.cf_payment_id), new Date().toISOString(), ourOrderId, cafe.id, ourOrderId)
+      .bind(payment.cf_payment_id == null ? null : String(payment.cf_payment_id), new Date().toISOString(), order.id, cafe.id, ourOrderId)
       .run();
     return json({ ok: true, failed: true });
   }
@@ -3991,13 +4177,13 @@ async function adminOrders(env, cafe) {
   // The 24-hour window keeps the board tidy, but an order still sitting in "new" from last night
   // must not disappear from the kitchen just because the clock rolled over.
   const { results: orders } = await env.DB.prepare(
-    "SELECT id, table_id, table_label, note, status, total_cents, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
+    "SELECT id, table_id, table_label, note, status, total_cents, paid_cents, items_added, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
   )
     .bind(cafe.id, cutoff)
     .all();
 
   const { results: items } = await env.DB.prepare(
-    "SELECT oi.order_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
+    "SELECT oi.order_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options, oi.add_round FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -4012,17 +4198,18 @@ async function adminOrders(env, cafe) {
       qty: item.qty,
       note: item.note || "",
       options: lineOptions(item.options),
+      round: Number(item.add_round) || 0,
     });
   }
 
   const day = await env.DB.prepare(
     `SELECT
        COUNT(*) AS orders,
-       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN total_cents ELSE 0 END), 0) AS collected_cents,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN total_cents ELSE paid_cents END), 0) AS collected_cents,
        COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN 1 ELSE 0 END), 0) AS settled_orders,
        COALESCE(SUM(CASE WHEN payment_status = 'confirmed' THEN total_cents ELSE 0 END), 0) AS online_cents,
        COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} THEN total_cents ELSE 0 END), 0) AS counter_cents,
-       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS pending_cents
+       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents - paid_cents ELSE 0 END), 0) AS pending_cents
      FROM orders WHERE cafe_id = ? AND created_at >= ?`
   )
     .bind(cafe.id, dayStart)
@@ -4057,6 +4244,10 @@ async function adminOrders(env, cafe) {
       note: order.note,
       status: order.status,
       totalCents: order.total_cents,
+      // Paid before items were added; the board shows the balance as what is still owed.
+      paidCents: Number(order.paid_cents) || 0,
+      // "+ Added items" until staff move the ticket on.
+      itemsAdded: Boolean(order.items_added),
       paymentMethod: order.payment_method || "counter",
       paymentStatus: order.payment_status || "unpaid",
       paymentRef: order.payment_ref,
@@ -4146,6 +4337,8 @@ async function adminUpdateOrder(request, env, cafe, id) {
 
     sets.push("status = ?");
     params.push(status);
+    // Staff have seen the added items once they move the ticket to preparing or ready.
+    if (status === "preparing" || status === "ready") sets.push("items_added = 0");
     expectedStatus = currentStatus;
   }
 

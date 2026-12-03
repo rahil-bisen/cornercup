@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -285,6 +285,18 @@ export const MIGRATIONS = [
   // plus its sorted option ids ("12:3.7"), so "your usual" can find the same combination again.
   "ALTER TABLE order_items ADD COLUMN options TEXT",
   "ALTER TABLE order_items ADD COLUMN line_key TEXT",
+
+  // Schema 5: items added to an open order ("Add something else") join the same order and number.
+  // add_round on a line: 0 = the original order, 1, 2… = each later addition.
+  "ALTER TABLE order_items ADD COLUMN add_round INTEGER NOT NULL DEFAULT 0",
+  // The order's latest round, the board's "+ Added items" flag (cleared when staff move the ticket on),
+  // and what was already paid before the latest round, so only the difference is ever charged again.
+  "ALTER TABLE orders ADD COLUMN add_round INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE orders ADD COLUMN items_added INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE orders ADD COLUMN paid_cents INTEGER NOT NULL DEFAULT 0",
+  // One row per addition: its Idempotency-Key (a retry adds nothing twice), the request that wrote it
+  // (lease), and the earlier payment as it was (JSON) when an already-paid order was reopened.
+  "CREATE TABLE IF NOT EXISTS order_additions (order_id TEXT NOT NULL, cafe_id INTEGER NOT NULL, idempotency_key TEXT NOT NULL, fingerprint TEXT NOT NULL, lease TEXT NOT NULL, add_round INTEGER NOT NULL, added_cents INTEGER NOT NULL, prev_payment TEXT, created_at TEXT NOT NULL, PRIMARY KEY (order_id, idempotency_key), UNIQUE (order_id, add_round))",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.
