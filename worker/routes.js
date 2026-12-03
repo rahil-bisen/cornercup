@@ -27,6 +27,8 @@ const STATIC_PATHS = [
   /^\/assets\/[A-Za-z0-9._-]+$/,
   /^\/fonts\/[A-Za-z0-9._-]+$/,
   /^\/(favicon\.svg|favicon\.ico|apple-touch-icon\.png|og\.png|robots\.txt|sitemap\.xml|not-found\.css|intro-gate\.js)$/,
+  // Product screenshots and each page's share image (public/img, public/og).
+  /^\/(img|og)\/[A-Za-z0-9._-]+\.(webp|jpg|png)$/,
 ];
 
 export function isAppPath(pathname) {
@@ -46,7 +48,7 @@ export function notFoundResponse() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Page not found · Corner Cup</title>
+<title>Page not found · CornerQR</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/not-found.css">
 </head>
@@ -54,7 +56,13 @@ export function notFoundResponse() {
 <main>
   <span aria-hidden="true">☕</span>
   <h1>Page not found</h1>
-  <p>There's nothing at this address. To order, scan the QR code on your table or at the counter.</p>
+  <p>There's nothing at this address. If you are at a café, scan the QR code on your table or at the counter to order.</p>
+  <nav aria-label="CornerQR pages">
+    <a href="/">CornerQR home</a>
+    <a href="/qr-code-menu">QR code menu</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/guides">Guides</a>
+  </nav>
 </main>
 </body>
 </html>`;

@@ -61,6 +61,8 @@ export function shouldPlayIntro() {
     if (typeof window === "undefined") return false;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
     if (navigator.webdriver) return false;
+    // Search engines and link previews get the page itself, never the cover.
+    if (/bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp/i.test(navigator.userAgent || "")) return false;
     if (window.location.pathname !== "/") return false;
     if (window.sessionStorage.getItem("cq_intro") === "1") return false;
   } catch (e) { /* storage blocked: still play */ }

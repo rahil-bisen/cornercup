@@ -6,6 +6,7 @@ try {
     location.pathname === "/" &&
     !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     !navigator.webdriver &&
+    !/bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp/i.test(navigator.userAgent || "") &&
     sessionStorage.getItem("cq_intro") !== "1"
   ) document.documentElement.classList.add("cq-intro-wait");
 } catch (e) { /* no cover */ }

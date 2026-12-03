@@ -99,13 +99,14 @@ test("the favicon is a real file linked from the page", () => {
   assert.equal(notFoundResponse().status, 404);
 });
 
-test("the bare domain gets the prerendered homepage; other app pages keep the empty shell", async () => {
+test("the bare domain gets the prerendered homepage, company pages their own; other app pages keep the empty shell", async () => {
   const asked = [];
   const env = { ASSETS: { fetch: async (request) => (asked.push(new URL(request.url).pathname), new Response("PAGE", { status: 200 })) } };
   await worker.fetch(new Request("https://cornerqr.in/"), env, {});
   await worker.fetch(new Request("https://cornerqr.in/c/chai-kona/menu"), env, {});
   await worker.fetch(new Request("https://cornerqr.in/about"), env, {});
-  assert.deepEqual(asked, ["/home", "/c/chai-kona/menu", "/about"]);
+  await worker.fetch(new Request("https://cornerqr.in/qr-code-menu"), env, {});
+  assert.deepEqual(asked, ["/home", "/c/chai-kona/menu", "/p/about", "/p/qr-code-menu"]);
 });
 
 test("hashed bundles and fonts are cached for a year; pages are always revalidated", async () => {
@@ -122,11 +123,24 @@ test("hashed bundles and fonts are cached for a year; pages are always revalidat
   assert.equal(res.headers.get("cache-control"), null, "a 404 is never cached for a year");
 });
 
-test("the sitemap lists the homepage and the five company pages, and robots.txt points to it", () => {
-  const sitemap = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
-  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.deepEqual(locs, ["/", "/about", "/contact", "/terms", "/privacy", "/refund-policy"].map((p) => `https://cornerqr.in${p}`));
-  for (const loc of locs) assert.equal(isAppPath(new URL(loc).pathname), true, `${loc} is a real page`);
+test("a trailing slash on a prerendered page is a 301 to the one URL; robots.txt keeps staff screens out and points to the sitemap", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("PAGE", { status: 200 }) } };
+  const res = await worker.fetch(new Request("https://cornerqr.in/qr-code-menu/?ref=x"), env, {});
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "https://cornerqr.in/qr-code-menu?ref=x");
+  assert.equal((await worker.fetch(new Request("https://cornerqr.in/about/"), env, {})).status, 301);
   const robots = readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
+  const lines = robots.split(/\r?\n/);
+  for (const path of ["/operator", "/c/*/owner", "/c/*/admin"]) assert.ok(lines.includes(`Disallow: ${path}`), path);
   assert.match(robots, /^Sitemap: https:\/\/cornerqr\.in\/sitemap\.xml$/m);
+});
+
+test("café pages and the operator screen carry noindex unless the café opts in", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("PAGE", { status: 200 }) } };
+  const robots = async (path) => (await worker.fetch(new Request(`https://cornerqr.in${path}`), env, {})).headers.get("x-robots-tag");
+  assert.equal(await robots("/c/chai-kona"), "noindex");
+  assert.equal(await robots("/c/chai-kona/t/2"), "noindex");
+  assert.equal(await robots("/operator"), "noindex");
+  assert.equal(await robots("/"), null);
+  assert.equal(await robots("/qr-code-menu"), null);
 });

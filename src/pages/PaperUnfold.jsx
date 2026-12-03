@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import "./paper-unfold.css";
-import { mountPaperUnfold } from "./paperUnfold.js";
 
 const ROWS = [
   ["Changing a price", "Reprint the menu", "Edit it, live in seconds"],
@@ -12,7 +11,34 @@ const ROWS = [
 // "Paper menu vs CornerQR": a crumpled paper ball that opens out to fill the screen as you scroll.
 export default function PaperUnfold() {
   const ref = useRef(null);
-  useEffect(() => mountPaperUnfold(ref.current), []);
+  // The effect's script loads only as the section comes near, so it stays out of the first download.
+  useEffect(() => {
+    const node = ref.current;
+    let live = true;
+    let destroy = null;
+    const start = () =>
+      import("./paperUnfold.js").then(({ mountPaperUnfold }) => {
+        if (live) destroy = mountPaperUnfold(node);
+      });
+    if (typeof IntersectionObserver !== "function") {
+      start();
+      return () => (live = false);
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        start();
+      },
+      { rootMargin: "800px 0px" }
+    );
+    io.observe(node);
+    return () => {
+      live = false;
+      io.disconnect();
+      if (typeof destroy === "function") destroy();
+    };
+  }, []);
   return (
     <section ref={ref} className="pu" aria-label="Paper menu compared with CornerQR">
       <div className="pu-stick">

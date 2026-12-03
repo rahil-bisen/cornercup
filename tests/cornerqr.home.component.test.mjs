@@ -76,7 +76,7 @@ test("the CornerQR homepage renders, looks nothing up and links to the demo menu
   const { container } = page;
   try {
     assert.match(container.textContent, /CornerQR/);
-    assert.equal(document.title, "CornerQR – QR code ordering for cafés in India");
+    assert.equal(document.title, "CornerQR – QR Code Menu & Ordering for Cafés in India | UPI Payments");
     assert.deepEqual(calls, [], "no request: the homepage needs no café or API");
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     assert.ok(hrefs.includes("/c/counter-cafe/menu"), "the demo menu link is there");
@@ -150,7 +150,7 @@ test("the prerendered homepage hydrates without a mismatch", async () => {
   }
   try {
     assert.deepEqual(errors, [], "no hydration warnings");
-    assert.equal(document.querySelector('meta[name="description"]').getAttribute("content").startsWith("CornerQR lets guests"), true);
+    assert.equal(document.querySelector('meta[name="description"]').getAttribute("content").startsWith("QR code menu and digital menu"), true);
   } finally {
     await act(async () => rootNode.unmount());
     container.remove();
