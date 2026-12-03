@@ -33,13 +33,41 @@ export function normalizeCheckoutBody(body, { counter }) {
     if (note) notes.set(itemId, notes.has(itemId) ? `${notes.get(itemId)}; ${note}`.slice(0, ITEM_NOTE_MAX) : note);
   }
 
+  const loyalty = checkoutLoyaltyFields(body);
+  if (loyalty === false) return { error: "loyalty" };
+
   return {
     wanted,
     notes,
     note: String(body.note || "").trim().slice(0, 300),
     paymentMethod,
     tableId: counter ? null : Number(body.tableId),
+    loyalty,
   };
+}
+
+// The optional loyalty part of a checkout: the guest's mobile number (stamps), the free reward, a
+// win-back code or the offer already on file for this number, and WhatsApp offers consent. Null when
+// the guest sent none of them, false when something is malformed. Same rule as cashfree.js indianMobile.
+function checkoutLoyaltyFields(body) {
+  const out = {};
+  if (body.loyaltyPhone !== undefined && body.loyaltyPhone !== null && body.loyaltyPhone !== "") {
+    const digits = String(body.loyaltyPhone).replace(/[\s-]/g, "").replace(/^(\+91|91|0)(?=\d{10}$)/, "");
+    if (!/^[6-9]\d{9}$/.test(digits)) return false;
+    out.phone = digits;
+  }
+  if (body.loyaltyReward === true) out.reward = true;
+  if (body.offerCode !== undefined && body.offerCode !== null && body.offerCode !== "") {
+    const code = String(body.offerCode).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length < 4 || code.length > 12) return false;
+    out.code = code;
+  }
+  if (body.useOffer === true) out.offer = true;
+  if (body.offersOptIn === true) out.optIn = true;
+  // A reward, the offer on file and consent all belong to a number; only one discount per order.
+  if ((out.reward || out.offer || out.optIn) && !out.phone) return false;
+  if ((out.reward ? 1 : 0) + (out.code || out.offer ? 1 : 0) > 1) return false;
+  return Object.keys(out).length ? out : null;
 }
 
 async function digestHex(message) {
@@ -54,7 +82,8 @@ async function digestHex(message) {
 // retry into a different checkout.
 // A per-item note is part of the checkout, so it is part of the fingerprint, but only when there is
 // one: a cart without item notes hashes exactly as it did before notes existed.
-export async function orderFingerprint({ cafeId, counter, tableId, note, paymentMethod, wanted, notes = new Map() }) {
+// Loyalty fields join the hash the same way, only when present, so every older checkout hashes as before.
+export async function orderFingerprint({ cafeId, counter, tableId, note, paymentMethod, wanted, notes = new Map(), loyalty = null }) {
   const items = [...wanted.entries()]
     .map(([itemId, qty]) => (notes.get(itemId) ? { itemId, qty, note: notes.get(itemId) } : { itemId, qty }))
     .sort((a, b) => a.itemId - b.itemId);
@@ -67,6 +96,7 @@ export async function orderFingerprint({ cafeId, counter, tableId, note, payment
       note,
       paymentMethod,
       items,
+      ...(loyalty ? { loyalty } : {}),
     })
   );
 }

@@ -74,7 +74,7 @@ export function salesStatements(env, cafeId, range, tzOffsetMin) {
     env.DB.prepare(
       `SELECT oi.name AS name, SUM(oi.qty) AS qty, SUM(oi.qty * oi.price_cents) AS revenue_cents
        FROM orders o JOIN order_items oi ON oi.order_id = o.id
-       WHERE ${IN_PERIOD} AND ${SALE}
+       WHERE ${IN_PERIOD} AND ${SALE} AND oi.price_cents >= 0
        GROUP BY oi.name ORDER BY qty DESC, revenue_cents DESC, oi.name ASC LIMIT 10`
     ).bind(...where),
   ];

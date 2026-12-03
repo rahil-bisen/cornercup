@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -260,6 +260,21 @@ export const MIGRATIONS = [
   // under, so rotating OPERATOR_PASSWORD invalidates every live console session immediately. A
   // digest is not a credential: it cannot be replayed and does not reveal the password.
   "ALTER TABLE operator_sessions ADD COLUMN credential_hash TEXT",
+
+  // Schema 3: stamp-card loyalty and win-back offers. Everything is per café: a phone number is a
+  // different customer in every café, and no café can read another's rows.
+  // One settings row per café; a missing row means loyalty and win-back are both off.
+  "CREATE TABLE IF NOT EXISTS loyalty_settings (cafe_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, stamps_needed INTEGER NOT NULL DEFAULT 10, categories TEXT NOT NULL DEFAULT '[]', per_item INTEGER NOT NULL DEFAULT 0, reward_type TEXT NOT NULL DEFAULT 'item', reward_item_id INTEGER, reward_amount_cents INTEGER NOT NULL DEFAULT 10000, expiry_months INTEGER NOT NULL DEFAULT 12, winback_enabled INTEGER NOT NULL DEFAULT 0, winback_days INTEGER NOT NULL DEFAULT 30, winback_text TEXT NOT NULL DEFAULT '', winback_amount_cents INTEGER NOT NULL DEFAULT 3000, winback_cooldown_days INTEGER NOT NULL DEFAULT 60, updated_at TEXT)",
+  // A loyalty member: a 10-digit mobile number in one café, with the WhatsApp offers consent and when
+  // it was given or withdrawn.
+  "CREATE TABLE IF NOT EXISTS customers (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, phone TEXT NOT NULL, opt_in INTEGER NOT NULL DEFAULT 0, opt_in_at TEXT, opt_out_at TEXT, last_winback_at TEXT, created_at TEXT NOT NULL, UNIQUE (cafe_id, phone))",
+  // Which member an order belongs to, and the reward it used. A visit is a paid, uncancelled order.
+  "CREATE TABLE IF NOT EXISTS order_customer (order_id TEXT PRIMARY KEY, cafe_id INTEGER NOT NULL, customer_id INTEGER NOT NULL, reward TEXT, created_at TEXT NOT NULL)",
+  // The stamp ledger. 'earn' rows hold stamps (remaining = not yet spent); a 'redeem' row records which
+  // earn rows it spent (detail), so a refund can give them back. One of each per order at most.
+  "CREATE TABLE IF NOT EXISTS stamp_events (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, customer_id INTEGER NOT NULL, order_id TEXT NOT NULL, kind TEXT NOT NULL, stamps INTEGER NOT NULL, remaining INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, UNIQUE (order_id, kind))",
+  // Win-back offers. A code only works once it was sent (sent_at), until expires_at, and only once.
+  "CREATE TABLE IF NOT EXISTS winback_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, cafe_id INTEGER NOT NULL, customer_id INTEGER NOT NULL, code TEXT NOT NULL, amount_cents INTEGER NOT NULL, created_at TEXT NOT NULL, sent_at TEXT, expires_at TEXT, used_at TEXT, used_order_id TEXT, UNIQUE (cafe_id, code))",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.
@@ -298,6 +313,10 @@ export const POST_MIGRATIONS = [
   "CREATE INDEX IF NOT EXISTS idx_owner_totp_recovery_cafe ON owner_totp_recovery (cafe_id)",
   "CREATE INDEX IF NOT EXISTS idx_owner_totp_challenges_expires ON owner_totp_challenges (expires)",
   "CREATE INDEX IF NOT EXISTS idx_auth_events_cafe ON auth_events (cafe_id, created)",
+  // Schema 3: loyalty lookups are per member.
+  "CREATE INDEX IF NOT EXISTS idx_order_customer_customer ON order_customer (customer_id)",
+  "CREATE INDEX IF NOT EXISTS idx_stamp_events_customer ON stamp_events (customer_id, kind)",
+  "CREATE INDEX IF NOT EXISTS idx_winback_codes_customer ON winback_codes (customer_id)",
 ];
 
 // [category, name, description, priceCents, emoji, sort, diet] — prices in paise (INR); diet is

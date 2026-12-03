@@ -14,6 +14,7 @@ import { useSessionCheck } from "../lib/sessionCheck.js";
 import ReconnectNotice from "../components/ReconnectNotice.jsx";
 import { MotionButton } from "../components/MotionButton.jsx";
 import FlipNumber from "../components/motion/FlipNumber.jsx";
+import { LoyaltyTab, WinbackTab } from "./AdminLoyalty.jsx";
 
 const WARM_MINUTES = 10;
 const LATE_MINUTES = 20;
@@ -314,6 +315,8 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
   const tabs = [
     ["orders", "Orders"],
     ["sales", "Sales"],
+    ["loyalty", "Loyalty"],
+    ["winback", "Win-back"],
     ["menu", "Menu"],
     counterService ? ["counter-qr", "Counter QR code"] : ["tables", "Tables & QR"],
     ["settings", "Café setup"],
@@ -406,6 +409,8 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
           <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
         )}
         {activeTab === "sales" && <SalesTab call={call} />}
+        {activeTab === "loyalty" && <LoyaltyTab call={call} />}
+        {activeTab === "winback" && <WinbackTab call={call} />}
         {activeTab === "menu" && <MenuTab call={call} csrfToken={csrfToken} />}
         {activeTab === "tables" && <TablesTab call={call} />}
         {activeTab === "counter-qr" && <CounterQrCard cafe={cafe} />}
@@ -822,6 +827,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                             </>
                           ) : (
                             order.tableLabel
+                          )}
+                          {order.loyaltyReward && (
+                            <span className="loyalty-tag" title="This order uses a loyalty reward">
+                              Loyalty reward
+                            </span>
                           )}
                           {order.autoAdvanced && (
                             <span className="auto-tag" title="Moved automatically when the online payment arrived">

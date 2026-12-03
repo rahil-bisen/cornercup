@@ -39,6 +39,9 @@ function OpenCartSheet({
   // True when the server has said it cannot accept orders, so the guest learns it before sending.
   orderingClosed = false,
   orderingClosedMessage = "",
+  // Loyalty: the reward or offer lines the server will add, and the stamp-card section.
+  discountLines = [],
+  loyaltySlot = null,
 }) {
   const sheetRef = useRef(null);
   // Which line's note field is open. A line that already has a note shows its field from the start.
@@ -242,7 +245,17 @@ function OpenCartSheet({
               );
             })}
             </AnimatePresence>
+            {discountLines.map((line) => (
+              <li key={line.key} className="sheet-line sheet-line-discount">
+                <div className="sheet-line-text">
+                  <p className="sheet-line-name">🎁 {line.name}</p>
+                </div>
+                <span className="sheet-line-price">{line.priceCents < 0 ? `−${money(-line.priceCents)}` : money(0)}</span>
+              </li>
+            ))}
           </ul>
+
+          {loyaltySlot}
 
           <label className="field">
             <span>Anything else the kitchen should know? (optional)</span>

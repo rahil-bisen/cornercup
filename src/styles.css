@@ -4157,3 +4157,238 @@ select,
     transform: translateY(10px) scale(0.9);
   }
 }
+
+/* ---------------------------------------------------------------- loyalty */
+.stamp-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stamp-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.stamp-dots {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 120px;
+}
+.stamp-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  background: transparent;
+}
+.stamp-dot.on {
+  background: var(--accent);
+}
+.how-sheet .stamp-dots {
+  max-width: none;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.how-sheet .stamp-dot {
+  width: 14px;
+  height: 14px;
+}
+.how-steps {
+  margin: 14px 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+.sheet-line-discount .sheet-line-name {
+  color: var(--sage);
+}
+.cart-loyalty {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+.loyalty-toggle,
+.loyalty-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cream);
+  cursor: pointer;
+}
+.loyalty-toggle input,
+.loyalty-consent input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.loyalty-consent {
+  background: transparent;
+  font-size: 0.9rem;
+}
+.loyalty-offer {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-size: 0.9rem;
+}
+.loyalty-code {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+}
+.loyalty-code .alert {
+  grid-column: 1 / -1;
+}
+.paid-stamps {
+  align-self: flex-start;
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--cream-2);
+}
+.paid-stamps p {
+  margin: 0;
+}
+.paid-stamps .stamp-dots {
+  justify-content: flex-start;
+  max-width: none;
+}
+.paid-stamps-full {
+  font-weight: 600;
+  color: var(--accent-dark);
+}
+.loyalty-tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.loyalty-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+.loyalty-stats div {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+}
+.loyalty-stats strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+}
+.loyalty-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  margin-bottom: 22px;
+}
+.loyalty-form .row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.loyalty-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.loyalty-cats input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.loyalty-cats label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+.loyalty-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.loyalty-table th,
+.loyalty-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.loyalty-table th {
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.loyalty-table-wrap {
+  overflow-x: auto;
+}
+.loyalty-table .strong {
+  font-weight: 600;
+}
+/* Phones: each row becomes a small card, label above value, the action full width. */
+@media (max-width: 640px) {
+  .loyalty-table thead {
+    display: none;
+  }
+  .loyalty-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .loyalty-table td {
+    padding: 0;
+    border: 0;
+  }
+  .loyalty-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-soft);
+    font-size: 0.75rem;
+  }
+  .loyalty-table td.wide {
+    grid-column: 1 / -1;
+  }
+  .loyalty-table td.wide .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

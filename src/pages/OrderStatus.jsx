@@ -8,6 +8,7 @@ import { paymentTestMode } from "../lib/payments.js";
 import TestModeNotice from "../components/TestModeNotice.jsx";
 import CupFill from "../components/motion/CupFill.jsx";
 import { hasDailyNumber, orderLabel } from "../lib/orderNumber.js";
+import { PaidStamps } from "../components/Loyalty.jsx";
 
 // A guest watching their ticket polls less often than staff need to: fifteen seconds is well inside
 // the time it takes to make a coffee, and each poll is a read the limiter answers without a D1
@@ -300,6 +301,7 @@ export default function OrderStatus() {
               {payment.label}
             </p>
           )}
+          {payment.tone === "paid" && <PaidStamps loyalty={order.loyalty} />}
 
           {waitEstimate(order) && (
             <p className="wait-estimate">

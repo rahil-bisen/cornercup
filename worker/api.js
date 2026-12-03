@@ -21,6 +21,27 @@ import {
 } from "./orders.js";
 import { OrderIdUnavailableError, freshOrderId, isOrderIdCollision } from "./orderids.js";
 import {
+  buildWinbackList,
+  checkCode,
+  checkoutLoyaltyStatements,
+  deleteCustomer,
+  ensureCustomer,
+  isLoyaltyGuardFailure,
+  linkOrderCustomer,
+  loyaltyCard,
+  loyaltyOverview,
+  markWinbackSent,
+  optOutCustomer,
+  orderLoyalty,
+  parseLoyaltyForm,
+  prepareCheckoutLoyalty,
+  readLoyaltySettings,
+  rewardInfo,
+  saveLoyaltySettings,
+  syncOrderLoyalty,
+  winbackStats,
+} from "./loyalty.js";
+import {
   SESSION_COOKIE,
   SESSION_MAX_AGE,
   SESSION_ABSOLUTE_MAX_AGE,
@@ -417,6 +438,8 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
   if (path[0] === "menu" && method === "GET") return getMenu(env, url, cafe);
   if (path[0] === "tables" && method === "GET") return getTables(env, cafe);
   if (path[0] === "config" && method === "GET") return getConfig(env, cafe);
+  if (path[0] === "loyalty" && path[1] === "card" && path.length === 2 && method === "POST") return guestLoyaltyCard(request, env, cafe);
+  if (path[0] === "loyalty" && path[1] === "code" && path.length === 2 && method === "POST") return guestCheckCode(request, env, cafe);
 
   // Managed owner sign-in. Each handler re-checks the café's mode itself, so a link minted before a
   // mode switch cannot be replayed afterwards.
@@ -507,6 +530,12 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
 
     if (path[1] === "orders" && method === "GET") return adminOrders(env, cafe);
     if (path[1] === "sales" && method === "GET") return adminSales(env, cafe, url);
+    if (path[1] === "loyalty" && path.length === 2 && method === "GET") return adminLoyalty(env, cafe);
+    if (path[1] === "loyalty" && path.length === 2 && method === "PATCH") return adminSaveLoyalty(request, env, cafe);
+    if (path[1] === "customers" && path[3] === "opt-out" && path.length === 4 && method === "POST") return adminOptOut(request, env, cafe, path[2]);
+    if (path[1] === "customers" && path.length === 3 && method === "DELETE") return adminDeleteCustomer(request, env, cafe, path[2]);
+    if (path[1] === "winback" && path.length === 2 && method === "GET") return adminWinback(env, cafe);
+    if (path[1] === "winback" && path[3] === "sent" && path.length === 4 && method === "POST") return adminWinbackSent(request, env, cafe, path[2]);
     if (path[1] === "sales.csv" && method === "GET") return adminSalesCsv(env, cafe, url);
     if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2]);
     if (path[1] === "orders" && path[2] && path[3] === "recheck" && method === "POST") return adminRecheckPayment(request, env, cafe, path[2]);
@@ -1108,9 +1137,11 @@ function paymentProvider(env) {
 
 // Table service or counter service. Both are decided per café from the staff panel and stored in
 // D1; SERVICE_MODE only supplies the starting value for a deployment that has never been edited.
-function getConfig(env, cafe) {
+async function getConfig(env, cafe) {
   const provider = paymentProvider(env);
   const settings = cafeSettings(cafe);
+  const loyalty = await readLoyaltySettings(env, cafe.id);
+  const reward = loyalty.enabled ? await rewardInfo(env, cafe.id, loyalty) : null;
 
   return json({
     currency: "INR",
@@ -1129,6 +1160,13 @@ function getConfig(env, cafe) {
     // Which sign-in this café uses, so the board can show the right entry point. A mode label only:
     // no identity, token, secret or provider session value is ever part of this payload.
     ownerAuth: cafe.owner_auth === "workos" ? "workos" : "local",
+    // Whether the stamp card and WhatsApp offers are on, and what a full card gives. No member data.
+    loyalty: {
+      enabled: loyalty.enabled,
+      needed: loyalty.stampsNeeded,
+      rewardLabel: reward ? reward.label : null,
+      offers: loyalty.winbackEnabled,
+    },
     payments: {
       provider,
       gateway: provider !== "none",
@@ -1328,9 +1366,14 @@ async function createOrder(request, env, cafe) {
   if (normalized.error === "empty") return json({ error: "Your order is empty." }, 400);
   if (normalized.error === "too_many") return json({ error: "That's a big order — please split it into two." }, 400);
   if (normalized.error === "payment_method") return json({ error: "Choose a supported payment method." }, 400);
+  if (normalized.error === "loyalty") return json({ error: "Check your mobile number or offer code." }, 400);
   if (normalized.error) return json({ error: "One of those items isn't valid." }, 400);
   if (normalized.paymentMethod !== "counter" && normalized.paymentMethod !== paymentProvider(env)) {
     return json({ error: "Online payments aren't switched on yet." }, 503);
+  }
+  // A typed offer code is a guess until the server says otherwise: guesses are limited per address.
+  if (normalized.loyalty && normalized.loyalty.code && (await loyaltyCodeLimited(request, env, cafe))) {
+    return json({ error: "Too many code attempts. Please wait a while and try again." }, 429);
   }
 
   // Transitional: a client from before the key existed still gets an order, with no retry protection
@@ -1347,6 +1390,7 @@ async function createOrder(request, env, cafe) {
     paymentMethod: normalized.paymentMethod,
     wanted: normalized.wanted,
     notes: normalized.notes,
+    loyalty: normalized.loyalty,
   });
 
   const existing = await claimReadStatement(env, { cafeId: cafe.id, key: idempotencyKey }).first();
@@ -1453,7 +1497,24 @@ async function createOrder(request, env, cafe) {
   }
 
   // Prices and quantities come from the menu row and the server's aggregation, never from the client.
-  const totalCents = menuRows.reduce((sum, row) => sum + row.price_cents * normalized.wanted.get(row.id), 0);
+  const subtotalCents = menuRows.reduce((sum, row) => sum + row.price_cents * normalized.wanted.get(row.id), 0);
+
+  // Loyalty: the member's number, and a reward or offer the server re-checks here. Its lines are a free
+  // item at ₹0 or a negative discount line; the bill never goes below ₹1.
+  let loyalty = null;
+  if (normalized.loyalty) {
+    loyalty = await prepareCheckoutLoyalty(env, cafe.id, normalized.loyalty, {
+      subtotalCents,
+      now,
+      tzOffsetMin: settings.tzOffsetMin,
+    });
+    if (loyalty.error) {
+      await releaseStatement(env, { cafeId: cafe.id, key: idempotencyKey, lease }).run();
+      return json({ error: loyalty.error, code: "loyalty" }, 409);
+    }
+  }
+  const extraLines = loyalty ? loyalty.lines : [];
+  const totalCents = subtotalCents + extraLines.reduce((sum, line) => sum + line.priceCents * line.qty, 0);
 
   // Order id generation and the insert are separate statements, so two concurrent checkouts can both
   // observe the same candidate as free and both try to insert it. The orders.id primary key fails
@@ -1479,6 +1540,7 @@ async function createOrder(request, env, cafe) {
     const attemptToken = await trackToken(env, { cafeId: cafe.id, orderId: id, nonce: trackNonce });
     const trackHashValue = await trackHash(attemptToken);
 
+    const day = cafeDay(Date.parse(now), settings.tzOffsetMin);
     const statements = orderBatch(env, {
       id,
       cafeId: cafe.id,
@@ -1491,7 +1553,7 @@ async function createOrder(request, env, cafe) {
       totalCents,
       paymentMethod: normalized.paymentMethod,
       // The café-local business day of this order, from the same instant as its created_at.
-      ...cafeDay(Date.parse(now), settings.tzOffsetMin),
+      ...day,
       key: idempotencyKey,
       fingerprint,
       lease,
@@ -1504,8 +1566,27 @@ async function createOrder(request, env, cafe) {
         qty: normalized.wanted.get(row.id),
         note: normalized.notes.get(row.id) || "",
         serveInstantly: Boolean(row.serve_instantly),
-      })),
+      })).concat(extraLines),
     });
+    if (loyalty) {
+      // Before the commit marker, inside the same transaction as the order.
+      statements.splice(
+        statements.length - 1,
+        0,
+        ...checkoutLoyaltyStatements(env, {
+          orderId: id,
+          cafeId: cafe.id,
+          key: idempotencyKey,
+          fingerprint,
+          now,
+          businessDate: day.businessDate,
+          customerId: loyalty.customerId,
+          reward: loyalty.reward,
+          codeId: loyalty.codeId,
+          optIn: loyalty.optIn,
+        })
+      );
+    }
 
     try {
       const results = await env.DB.batch(statements);
@@ -1543,6 +1624,10 @@ async function createOrder(request, env, cafe) {
       if (after && after.state === "committed") return replayedOrderResponse(env, cafe, after.order_id);
 
       await releaseStatement(env, { cafeId: cafe.id, key: idempotencyKey, lease }).run();
+      // The reward or the code was taken by another order between the check and this write.
+      if (loyalty && isLoyaltyGuardFailure(err)) {
+        return json({ error: "That reward or offer was just used on another order.", code: "loyalty" }, 409);
+      }
       return json({ error: "We couldn't save that order. Please try again." }, 500);
     }
   }
@@ -1586,6 +1671,7 @@ async function abandonCheckout(request, env, cafe, rawKey) {
     paymentMethod: normalized.paymentMethod,
     wanted: normalized.wanted,
     notes: normalized.notes,
+    loyalty: normalized.loyalty,
   });
   const now = new Date().toISOString();
 
@@ -1713,6 +1799,8 @@ async function getOrder(request, env, cafe, id) {
         qty: item.qty,
         note: item.note || "",
       })),
+      // The stamp card for the paid screen, only to the holder of this order's token. Never the number.
+      loyalty: await orderLoyalty(env, cafe.id, order.id, new Date().toISOString()).catch(() => null),
     },
   });
 }
@@ -2140,6 +2228,7 @@ async function markOnlinePaid(env, cafe, { orderId, ref, paymentId, method }, ct
 
   const changed = Boolean(result.meta && result.meta.changes);
   if (changed) {
+    await loyaltySync(env, cafe, orderId);
     notifyOwnerPaid(env, cafe, orderId, paymentId, ctx);
   } else {
     const row = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?")
@@ -2362,9 +2451,20 @@ async function createCashfreePayment(request, env, cafe, id, url) {
   const early = unpayable(first);
   if (early) return early;
 
-  // Cashfree requires a customer phone. It goes to Cashfree with this order and is not stored here.
+  // Cashfree requires a customer phone. It goes to Cashfree with this order; it is kept here only when
+  // this café runs loyalty or win-back, as the member's number for this order's stamps.
   const phone = indianMobile(body.phone);
   if (!phone) return json({ error: "Enter a 10-digit mobile number to pay by UPI.", code: "phone" }, 400);
+  try {
+    const loyalty = await readLoyaltySettings(env, cafe.id);
+    if (loyalty.enabled || loyalty.winbackEnabled) {
+      const now = new Date().toISOString();
+      const customerId = await ensureCustomer(env, cafe.id, phone, now);
+      if (customerId) await linkOrderCustomer(env, cafe.id, authorised.id, customerId, now);
+    }
+  } catch (err) {
+    console.error("Loyalty link failed", { cafeId: cafe.id, error: err && err.message ? err.message : String(err) });
+  }
 
   const claimKey = `payclaim:cashfree:${cafe.id}:${authorised.id}`;
   let claimOwner;
@@ -3846,7 +3946,7 @@ async function adminOrders(env, cafe) {
   // The 24-hour window keeps the board tidy, but an order still sitting in "new" from last night
   // must not disappear from the kitchen just because the clock rolled over.
   const { results: orders } = await env.DB.prepare(
-    "SELECT id, table_id, table_label, note, status, total_cents, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
+    "SELECT id, table_id, table_label, note, status, total_cents, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -3917,6 +4017,8 @@ async function adminOrders(env, cafe) {
       paymentTxn: order.payment_txn,
       paidAt: order.paid_at,
       autoAdvanced: Boolean(order.auto_advanced),
+      // "item" or "amount" when this order uses a loyalty reward: the board shows a badge.
+      loyaltyReward: order.loyalty_reward || null,
       createdAt: order.created_at,
       updatedAt: order.updated_at,
       items: grouped.get(order.id) || [],
@@ -4061,6 +4163,101 @@ async function adminUpdateOrder(request, env, cafe, id) {
     return json({ error: "Order not found." }, 404);
   }
 
+  // Paid at the counter earns stamps; unpaid again or cancelled takes them back (a refund).
+  if (body.paymentStatus !== undefined || body.status === "cancelled") await loyaltySync(env, cafe, id);
+
+  return json({ ok: true });
+}
+
+// Stamps never get in the way of a payment or a staff action: a failure is logged (no phone) and the
+// next sync of the same order repairs it.
+async function loyaltySync(env, cafe, orderId) {
+  try {
+    await syncOrderLoyalty(env, cafe.id, orderId);
+  } catch (err) {
+    console.error("Loyalty sync failed", { cafeId: cafe.id, orderId, error: err && err.message ? err.message : String(err) });
+  }
+}
+
+async function loyaltyCodeLimited(request, env, cafe) {
+  const attempt = await touchRateLimit(env, `loyaltycode:${cafe.id}:${await clientIpHash(request)}`, 10, 60 * 60 * 1000, 11);
+  return attempt.count > 10;
+}
+
+// The guest's own stamp card. The number comes in the body (never the URL), and only the count goes back.
+async function guestLoyaltyCard(request, env, cafe) {
+  const attempt = await touchRateLimit(env, `loyaltycard:${cafe.id}:${await clientIpHash(request)}`, 30, 10 * 60 * 1000, 31);
+  if (attempt.count > 30) return json({ error: "Too many requests. Please try again in a few minutes." }, 429);
+  const body = await readJson(request, BODY_LIMITS.payment);
+  const phone = indianMobile(body && body.phone);
+  if (!phone) return json({ error: "Enter a 10-digit mobile number." }, 400);
+  const card = await loyaltyCard(env, cafe.id, phone, {
+    now: new Date().toISOString(),
+    tzOffsetMin: cafeSettings(cafe).tzOffsetMin,
+  });
+  return json({ card });
+}
+
+async function guestCheckCode(request, env, cafe) {
+  if (await loyaltyCodeLimited(request, env, cafe)) {
+    return json({ error: "Too many code attempts. Please wait a while and try again." }, 429);
+  }
+  const body = await readJson(request, BODY_LIMITS.payment);
+  const result = await checkCode(env, cafe.id, body && body.code, new Date().toISOString());
+  if (result.error) return json({ error: result.error }, 400);
+  return json({ offer: result });
+}
+
+async function adminLoyalty(env, cafe) {
+  const now = new Date().toISOString();
+  const overview = await loyaltyOverview(env, cafe.id, { now, tzOffsetMin: cafeSettings(cafe).tzOffsetMin });
+  return json(overview);
+}
+
+async function adminSaveLoyalty(request, env, cafe) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) return json({ error: "That request couldn't be verified. Reload and try again." }, 403);
+  const body = await readJson(request, BODY_LIMITS.settings);
+  const parsed = parseLoyaltyForm(body);
+  if (parsed.error) return json({ error: parsed.error }, 400);
+  if (parsed.values.reward_item_id) {
+    const item = await env.DB.prepare("SELECT id FROM menu_items WHERE id = ? AND cafe_id = ?")
+      .bind(parsed.values.reward_item_id, cafe.id)
+      .first();
+    if (!item) return json({ error: "Choose a free item from your own menu." }, 400);
+  }
+  await saveLoyaltySettings(env, cafe.id, parsed.values, new Date().toISOString());
+  return adminLoyalty(env, cafe);
+}
+
+async function adminOptOut(request, env, cafe, customerId) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) return json({ error: "That request couldn't be verified. Reload and try again." }, 403);
+  if (!(await optOutCustomer(env, cafe.id, Number(customerId), new Date().toISOString()))) {
+    return json({ error: "Customer not found." }, 404);
+  }
+  return json({ ok: true });
+}
+
+async function adminDeleteCustomer(request, env, cafe, customerId) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) return json({ error: "That request couldn't be verified. Reload and try again." }, 403);
+  if (!(await deleteCustomer(env, cafe.id, Number(customerId)))) return json({ error: "Customer not found." }, 404);
+  return json({ ok: true });
+}
+
+async function adminWinback(env, cafe) {
+  const now = new Date().toISOString();
+  const { settings, rows } = await buildWinbackList(env, cafe, now);
+  return json({ enabled: settings.winbackEnabled, rows, stats: await winbackStats(env, cafe.id, now) });
+}
+
+async function adminWinbackSent(request, env, cafe, codeId) {
+  const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
+  if (!csrf.ok) return json({ error: "That request couldn't be verified. Reload and try again." }, 403);
+  const result = await markWinbackSent(env, cafe.id, Number(codeId), new Date().toISOString());
+  if (result.error === "not_found") return json({ error: "That offer isn't on the list any more." }, 404);
+  if (result.error === "opted_out") return json({ error: "This customer has opted out of offers." }, 409);
   return json({ ok: true });
 }
 

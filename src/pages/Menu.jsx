@@ -21,6 +21,8 @@ import {
   readCheckout,
 } from "../lib/checkout.js";
 import { flyToCart } from "../lib/flyToCart.js";
+import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
+import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
 
 export default function Menu() {
   const { tableId: routeTable } = useParams();
@@ -331,6 +333,33 @@ export default function Menu() {
   if (itemCount > 0 || sheetOpen) sheetUsed.current = true;
   const total = lines.reduce((sum, line) => sum + line.item.priceCents * line.qty, 0);
 
+  // Stamp card and offers. The number saved for UPI payments on this device is the member's number;
+  // without one, a counter order can add it in the cart. The server re-checks everything.
+  const loyaltyOn = Boolean(config && config.loyalty && (config.loyalty.enabled || config.loyalty.offers));
+  const [savedPhone, setSavedPhone] = useState(() => readSavedPhone());
+  const [card, setCard] = useState(null);
+  const [howOpen, setHowOpen] = useState(false);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [useReward, setUseReward] = useState(false);
+  const [typedOffer, setTypedOffer] = useState(null);
+  const [optIn, setOptIn] = useState(false);
+  useEffect(() => {
+    if (!loyaltyOn || !savedPhone) return undefined;
+    let live = true;
+    api("/api/loyalty/card", { method: "POST", body: JSON.stringify({ phone: savedPhone }) })
+      .then((reply) => live && setCard(reply.card))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [loyaltyOn, savedPhone]);
+  const loyaltyPhone = loyaltyOn ? savedPhone || cleanMobile(phoneInput) : null;
+  const autoOffer = card && card.offer && !useReward && !typedOffer ? card.offer : null;
+  const discountLines = loyaltyOn
+    ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer || autoOffer, subtotalCents: total })
+    : [];
+  const cartTotal = total + discountLines.reduce((sum, line) => sum + line.priceCents, 0);
+
   // The item most recently added from the menu, for its "+1" (n changes on every tap).
   const [lastAdd, setLastAdd] = useState({ id: null, n: 0 });
   const addOne = (itemId) => {
@@ -430,6 +459,16 @@ export default function Menu() {
         return itemNote ? { itemId: line.item.id, qty: line.qty, note: itemNote } : { itemId: line.item.id, qty: line.qty };
       })
       .sort((a, b) => a.itemId - b.itemId),
+    // Loyalty fields only when this café runs it and a number is known, so other checkouts are unchanged.
+    ...(loyaltyPhone
+      ? {
+          loyaltyPhone,
+          ...(useReward && card && card.canRedeem ? { loyaltyReward: true } : {}),
+          ...(autoOffer ? { useOffer: true } : {}),
+          ...(optIn && config.loyalty.offers ? { offersOptIn: true } : {}),
+        }
+      : {}),
+    ...(loyaltyOn && typedOffer && !useReward ? { offerCode: typedOffer.code } : {}),
   });
 
   // A reload rebuilds the pending body from the stored note, so an untouched cart is the same checkout.
@@ -499,6 +538,14 @@ export default function Menu() {
       setCart({});
       setNote("");
       setItemNotes({});
+      // A number typed for stamps is remembered like the UPI one, so next time the card shows.
+      if (!savedPhone && loyaltyPhone) {
+        savePhone(loyaltyPhone);
+        setSavedPhone(loyaltyPhone);
+      }
+      setUseReward(false);
+      setTypedOffer(null);
+      setOptIn(false);
       setSheetOpen(false);
       navigate(orderLink(payload.order, payload.trackToken, activeTable));
     } catch (err) {
@@ -639,6 +686,14 @@ export default function Menu() {
 
       {data && !menuEmpty && (
         <>
+          <StampCard card={card} onOpen={() => setHowOpen(true)} />
+          <HowItWorks
+            open={howOpen}
+            onClose={() => setHowOpen(false)}
+            card={card}
+            cafeName={cafe}
+            offers={Boolean(config && config.loyalty && config.loyalty.offers)}
+          />
           <div className="category-nav-wrap">
             <m.nav className="category-nav" aria-label="Menu categories" ref={categoryRail} layoutScroll>
               {visibleCategories.map((category) => {
@@ -825,7 +880,28 @@ export default function Menu() {
             onQty={setQty}
             onClose={() => setSheetOpen(false)}
             onPlace={placeOrder}
-            total={total}
+            total={cartTotal}
+            discountLines={discountLines}
+            loyaltySlot={
+              loyaltyOn ? (
+                <CartLoyalty
+                  config={config}
+                  card={card}
+                  savedPhone={savedPhone}
+                  showPhoneField={!savedPhone && !payOnline}
+                  phoneInput={phoneInput}
+                  onPhoneInput={setPhoneInput}
+                  useReward={useReward}
+                  onUseReward={setUseReward}
+                  autoOffer={autoOffer}
+                  typedOffer={typedOffer}
+                  onTypedOffer={setTypedOffer}
+                  optIn={optIn}
+                  onOptIn={setOptIn}
+                  cafeName={cafe}
+                />
+              ) : null
+            }
             placing={placing}
             error={placeError}
             payOnline={payOnline}

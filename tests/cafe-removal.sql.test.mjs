@@ -75,6 +75,12 @@ function seedRows(db, cafeId) {
   db.prepare("INSERT INTO orders (id, cafe_id, table_id, table_label, created_at, updated_at) VALUES (?, ?, 0, 'Counter', 'x', 'x')").run(`O${cafeId}`, cafeId);
   db.prepare("INSERT INTO order_items (order_id, name, price_cents, qty) VALUES (?, 'I', 1, 1)").run(`O${cafeId}`);
   db.prepare("INSERT INTO owner_sessions (session_id, cafe_id, created, expires) VALUES (?, ?, 1, 9999999999999)").run(`s${cafeId}`, cafeId);
+  // Loyalty members and their ledger belong to the café too.
+  db.prepare("INSERT INTO loyalty_settings (cafe_id, enabled) VALUES (?, 1)").run(cafeId);
+  const member = db.prepare("INSERT INTO customers (cafe_id, phone, created_at) VALUES (?, '9876543210', 'x')").run(cafeId).lastInsertRowid;
+  db.prepare("INSERT INTO order_customer (order_id, cafe_id, customer_id, created_at) VALUES (?, ?, ?, 'x')").run(`O${cafeId}`, cafeId, member);
+  db.prepare("INSERT INTO stamp_events (cafe_id, customer_id, order_id, kind, stamps, created_at) VALUES (?, ?, ?, 'earn', 1, 'x')").run(cafeId, member, `O${cafeId}`);
+  db.prepare("INSERT INTO winback_codes (cafe_id, customer_id, code, amount_cents, created_at) VALUES (?, ?, 'CQ2345', 3000, 'x')").run(cafeId, member);
   for (const prefix of rateLimitPrefixes(cafeId)) {
     db.prepare("INSERT INTO rate_limits (key, count, window_start, expires, updated_at) VALUES (?, 1, 1, 1, 1)").run(`${prefix}ip`);
   }
@@ -139,7 +145,7 @@ test("delete of an archived café clears its rows and rate limits and nothing of
 
   env.DB.batch(deleteStatements(env, { ...base, cafeId: second }));
   assert.equal(cafe(db, second), undefined);
-  for (const table of ["menu_items", "orders", "owner_sessions"]) {
+  for (const table of ["menu_items", "orders", "owner_sessions", "loyalty_settings", "customers", "order_customer", "stamp_events", "winback_codes"]) {
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM ${table} WHERE cafe_id = ?`, second), 0, table);
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM ${table} WHERE cafe_id = ?`, third), 1, `neighbour ${table}`);
   }
