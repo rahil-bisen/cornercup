@@ -943,6 +943,14 @@ export default {
       return json({ ok: true });
     }
 
+    // Test-only: move an item's "out for today" deadline, so the midnight reset can be tested now.
+    if (url.pathname === "/item-off-until") {
+      await env.DB.prepare("UPDATE menu_items SET off_until = ? WHERE id = ? AND cafe_id = ?")
+        .bind(body.offUntil ?? null, Number(body.itemId), Number(body.cafeId))
+        .run();
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/order-count") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ?").bind(Number(body.cafeId)).first();
       return json({ count: Number(row.n) });

@@ -104,14 +104,14 @@ test("an up-to-date database is checked in a few round trips and no ADD COLUMN i
 test("a database missing one column gets exactly that column added", async () => {
   const db = freshSchema();
   await migrate(fakeD1(db));
-  // Drop menu_items' newest column (serve_instantly), as a database from before that release would be.
+  // Drop menu_items' newest column (off_until), as a database from before that release would be.
   // The newest one, so re-adding it at the end of the table reproduces the reference column order exactly.
-  db.exec("ALTER TABLE menu_items DROP COLUMN serve_instantly");
+  db.exec("ALTER TABLE menu_items DROP COLUMN off_until");
 
   const env = fakeD1(db);
   await migrate(env);
   const alters = env.log.statements.filter((sql) => addColumnTarget(sql));
-  assert.deepEqual(alters, ["ALTER TABLE menu_items ADD COLUMN serve_instantly INTEGER NOT NULL DEFAULT 0"]);
+  assert.deepEqual(alters, ["ALTER TABLE menu_items ADD COLUMN off_until TEXT"]);
   assert.deepEqual(schemaOf(db), referenceSchema());
 });
 
