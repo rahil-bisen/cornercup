@@ -17,34 +17,24 @@ import { PaidStamps } from "../components/Loyalty.jsx";
 // write. Hidden pages stop polling entirely.
 const ORDER_POLL_MS = 15 * 1000;
 
-// Pickup orders end at Ready (a served pickup order shows as Ready too); table orders are delivered,
-// so they keep a Served step. `instant`: everything in the order is handed over straight away and it
-// was paid online, so it went to served the moment the payment arrived; the guest just needs to come
-// and get it.
+// The guest's timeline ends at Ready for every order; a served order (staff tapped Served) shows as
+// Ready too. `instant`: everything in the order is handed over straight away and it was paid online,
+// so it went to served the moment the payment arrived; the guest just needs to come and get it.
 function stepsFor(pickup, instant = false) {
-  if (pickup) {
-    return [
-      { key: "new", title: "Received", detail: "The kitchen has your ticket." },
-      { key: "preparing", title: "Preparing", detail: "We'll call your pickup number when it's ready." },
-      {
-        key: "ready",
-        title: "Ready",
-        detail: instant ? "It's ready now — collect your order at the counter." : "It's at the counter — enjoy!",
-      },
-    ];
-  }
+  const instantDetail = pickup
+    ? "It's ready now — collect your order at the counter."
+    : "It's ready now — collect your order, or staff will bring it over.";
   return [
     { key: "new", title: "Received", detail: "The kitchen has your ticket." },
     {
       key: "preparing",
       title: "Preparing",
-      detail: "Your food and drinks are on the way.",
+      detail: pickup ? "We'll call your pickup number when it's ready." : "Your food and drinks are on the way.",
     },
-    { key: "ready", title: "Ready", detail: "Coming to your table now." },
     {
-      key: "served",
-      title: "Served",
-      detail: instant ? "It's ready now — collect your order, or staff will bring it over." : "Enjoy your order.",
+      key: "ready",
+      title: "Ready",
+      detail: instant ? instantDetail : pickup ? "It's at the counter — enjoy!" : "Coming to your table now — enjoy!",
     },
   ];
 }
@@ -262,7 +252,7 @@ export default function OrderStatus() {
   const heading = headingFor(order, pickup);
   const currentIndex = Math.max(
     0,
-    steps.findIndex((step) => step.key === (pickup && order.status === "served" ? "ready" : order.status))
+    steps.findIndex((step) => step.key === (order.status === "served" ? "ready" : order.status))
   );
   const payment = paymentSummary(order);
   const needsPayment =
