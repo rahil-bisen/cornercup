@@ -432,6 +432,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 // gateway, where an unpaid ticket means the guest has not paid yet and the kitchen should wait.
 // Paid online, or staff pressed "Payment received" (which stamps paidAt). A guest who only chose to pay
 // at the counter still owes the bill.
+const reducedMotion = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 const isOpen = (order) => ["new", "preparing", "ready"].includes(order.status);
 const settled = (order) => order.paymentStatus === "confirmed" || (order.paymentStatus === "counter" && Boolean(order.paidAt));
 
@@ -444,6 +445,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [arrived, setArrived] = useState([]);
+  // Brief animation states: the card fading out of its column, the one that just landed in the next,
+  // and the menu item just marked out of stock (its tags show a tick for a moment).
+  const [leaving, setLeaving] = useState("");
+  const [moved, setMoved] = useState("");
+  const [justOut, setJustOut] = useState(null);
   // On unless the owner switched it off: a new order the kitchen doesn't hear is a guest left waiting.
   const [sound, setSound] = useState(() => localStorage.getItem("board_sound") !== "off");
   // True when the browser is holding audio until someone touches the page (autoplay rules). The board
@@ -583,6 +589,15 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   }, [load]);
 
   useEffect(() => {
+    if (!moved && justOut == null) return undefined;
+    const timer = setTimeout(() => {
+      setMoved("");
+      setJustOut(null);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [moved, justOut]);
+
+  useEffect(() => {
     if (!arrived.length) return;
     const timer = setTimeout(() => setArrived([]), 30000);
     return () => clearTimeout(timer);
@@ -618,35 +633,47 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
 
   // The status the board is showing goes with the change, so the server refuses it (409) if another
   // staff member moved the ticket first. Either way the board reloads to show the order as it is now.
+  // The card fades out (180ms) while the request is already on its way, then shows in its new column
+  // without waiting for the reply; a refusal reloads the board as it really is.
   const setStatus = async (id, status) => {
     setBusy(id);
+    setLeaving(id);
     const shown = (orders || []).find((order) => order.id === id);
+    const request = call(`/api/admin/orders/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(shown ? { status, expectedStatus: shown.status } : { status }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : 180));
+    setOrders((list) => list.map((order) => (order.id === id ? { ...order, status } : order)));
+    setLeaving("");
+    setMoved(id);
+    setBusy("");
     try {
-      await call(`/api/admin/orders/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(shown ? { status, expectedStatus: shown.status } : { status }),
-      });
+      await request;
       await load();
     } catch (err) {
       setError(err.message);
-      if (err.code === "order_changed") await load();
-    } finally {
-      setBusy("");
+      await load();
     }
   };
 
   // "Paneer just ran out": the same switch as Today's menu, off until the café's midnight, from the
   // ticket the owner is already reading. The reload shows the tag and any unpaid order to call about.
-  const markOutOfStock = async (orderId, item) => {
-    setBusy(orderId);
+  const markOutOfStock = async (item) => {
+    const menuItemId = item.menuItemId;
+    setJustOut(menuItemId);
+    setOrders((list) =>
+      list.map((order) => ({
+        ...order,
+        items: order.items.map((line) => (line.menuItemId === menuItemId ? { ...line, outOfStock: true } : line)),
+      }))
+    );
     try {
-      await call(`/api/admin/menu/${item.menuItemId}`, { method: "PATCH", body: JSON.stringify({ available: false, today: true }) });
-      await load();
+      await call(`/api/admin/menu/${menuItemId}`, { method: "PATCH", body: JSON.stringify({ available: false, today: true }) });
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy("");
+      setError(`${item.name} wasn't marked out of stock: ${err.message}`);
     }
+    await load();
   };
 
   const setPayment = async (id, paymentStatus) => {
@@ -835,7 +862,10 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
               {items.map((order) => {
                 const minutes = ageOf(order);
                 return (
-                  <article key={order.id} className={`order-card${arrived.includes(order.id) ? " is-new" : ""}`}>
+                  <article
+                    key={order.id}
+                    className={`order-card${arrived.includes(order.id) ? " is-new" : ""}${leaving === order.id ? " is-leaving" : ""}${moved === order.id ? " is-moved" : ""}`}
+                  >
                     <div className="order-card-head">
                       <div>
                         {/* The daily number is what the guest shows or hears; the table (or "Counter")
@@ -901,7 +931,7 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           {item.round > 0 && (index === 0 || order.items[index - 1].round !== item.round) && (
                             <li className="order-items-added">Added</li>
                           )}
-                          <li>
+                          <li className={item.outOfStock ? "is-out" : undefined}>
                             <span className="qty">{item.qty}×</span>
                             <span>
                               {item.name}
@@ -909,15 +939,16 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                               {item.note && <span className="order-item-note">“{item.note}”</span>}
                             </span>
                             {item.outOfStock ? (
-                              <span className="stock-tag">Out of stock</span>
+                              <span className={`stock-tag${justOut === item.menuItemId ? " just" : ""}`}>
+                                {justOut === item.menuItemId ? "✓ " : ""}Out of stock
+                              </span>
                             ) : (
                               isOpen(order) &&
                               item.menuItemId != null && (
                                 <button
                                   type="button"
                                   className="stock-btn"
-                                  onClick={() => markOutOfStock(order.id, item)}
-                                  disabled={busy === order.id}
+                                  onClick={() => markOutOfStock(item)}
                                   aria-label={`Mark ${item.name} out of stock for today`}
                                 >
                                   Out of stock
@@ -1430,7 +1461,7 @@ function SettingsTab({ call, onSaved }) {
 // back on their own after the café's midnight; the Menu tab's Sold out switch is the lasting one.
 function TodayTab({ call }) {
   const [items, setItems] = useState(null);
-  const [busy, setBusy] = useState(null);
+  const [failed, setFailed] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -1439,21 +1470,32 @@ function TodayTab({ call }) {
       .catch((err) => setError(err.message));
   }, [call]);
 
+  // The row flips the moment it is tapped; the save follows. If it fails, the list reloads as the server
+  // has it and that row shows red for a moment.
   const flip = async (item) => {
-    setBusy(item.id);
+    const available = !item.available;
+    setFailed(null);
+    setItems((list) => list.map((it) => (it.id === item.id ? { ...it, available, offToday: !available } : it)));
     try {
-      const payload = await call(`/api/admin/menu/${item.id}`, {
+      await call(`/api/admin/menu/${item.id}`, {
         method: "PATCH",
-        body: JSON.stringify(item.available ? { available: false, today: true } : { available: true }),
+        body: JSON.stringify(available ? { available: true } : { available: false, today: true }),
       });
-      setItems((list) => list.map((it) => (it.id === item.id ? { ...it, ...payload.item } : it)));
       setError("");
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
+      setError(`${item.name} wasn't saved: ${err.message}`);
+      setFailed(item.id);
+      call("/api/admin/menu")
+        .then((payload) => setItems(payload.items))
+        .catch(() => {});
     }
   };
+
+  useEffect(() => {
+    if (failed == null) return undefined;
+    const timer = setTimeout(() => setFailed(null), 2000);
+    return () => clearTimeout(timer);
+  }, [failed]);
 
   const out = items ? items.filter((it) => !it.available).length : 0;
   return (
@@ -1477,9 +1519,8 @@ function TodayTab({ call }) {
             <li key={item.id}>
               <button
                 type="button"
-                className={`today-row${item.available ? "" : " off"}`}
+                className={`today-row${item.available ? "" : " off"}${failed === item.id ? " failed" : ""}`}
                 onClick={() => flip(item)}
-                disabled={busy === item.id}
                 aria-pressed={item.available}
                 aria-label={`${item.name} available today`}
               >
