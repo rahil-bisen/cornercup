@@ -568,7 +568,7 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
     if (path[1] === "winback" && path.length === 2 && method === "GET") return adminWinback(env, cafe);
     if (path[1] === "winback" && path[3] === "sent" && path.length === 4 && method === "POST") return adminWinbackSent(request, env, cafe, path[2]);
     if (path[1] === "sales.csv" && method === "GET") return adminSalesCsv(env, cafe, url);
-    if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2]);
+    if (path[1] === "orders" && path[2] && method === "PATCH") return adminUpdateOrder(request, env, cafe, path[2], ctx);
     if (path[1] === "orders" && path[2] && path[3] === "recheck" && method === "POST") return adminRecheckPayment(request, env, cafe, path[2]);
 
     if (path[1] === "options" && path.length === 2 && method === "GET") return json(await loadAdminOptions(env, cafe.id));
@@ -2826,7 +2826,8 @@ async function verifyCashfreePayment(request, env, cafe, id, ctx) {
     .first();
   if (!order) return json({ error: "We couldn't find that order." }, 404);
   if (order.payment_status === "confirmed") return json({ ok: true, paymentStatus: "confirmed" });
-  if (order.payment_method !== "cashfree" || !order.payment_ref) {
+  // A guest who switched to "pay at the counter" may still have paid the UPI request already open.
+  if (!order.payment_ref || (order.payment_method !== "cashfree" && order.payment_method !== "counter")) {
     return json({ ok: true, paymentStatus: order.payment_status, state: "NOT_ATTEMPTED" });
   }
   const result = await settleCashfreeOrder(env, cafe, order, ctx, "verify");
@@ -2888,7 +2889,9 @@ async function settleCashfreePayment(env, cafe, order, payment, ctx, source) {
   if (await markOnlinePaid(env, cafe, { orderId: order.id, ref: order.payment_ref, paymentId, method }, ctx)) {
     return { status: "confirmed", state: "SUCCESS" };
   }
-  const now = await env.DB.prepare("SELECT payment_status FROM orders WHERE id = ? AND cafe_id = ?").bind(order.id, cafe.id).first();
+  const now = await env.DB.prepare("SELECT payment_status, paid_at FROM orders WHERE id = ? AND cafe_id = ?").bind(order.id, cafe.id).first();
+  // Staff already took the money at the counter: the guest's phone says so instead of waiting.
+  if (now && now.payment_status === "counter" && now.paid_at) return { status: "counter", state: "SUCCESS", reason: "paid-at-counter" };
   return { status: now ? now.payment_status : "confirmed", state: "SUCCESS" };
 }
 
@@ -3147,7 +3150,23 @@ function readLimiterFor(env) {
 // is documented in RATE_LIMIT_CAPACITY_REPORT.md.
 async function checkApiRateLimit(request, env) {
   if (READ_METHODS.has(request.method)) return checkReadRateLimit(request, env);
+  const verify = request.method === "POST" && UPI_VERIFY_PATH.exec(new URL(request.url).pathname);
+  if (verify) return checkUpiVerifyRateLimit(request, verify[1]);
   return checkDurableApiRateLimit(request, env);
+}
+
+// The UPI "has it cleared?" check is polled every 3 s by each paying phone. On one café Wi-Fi a busy
+// room of UPI payers would fill the durable per-IP write budget and get new orders and staff taps
+// refused, so it is counted in memory instead: per order, and a looser ceiling per address.
+const UPI_VERIFY_PATH = /^\/api\/cafes\/[^/]+\/orders\/([^/]+)\/payment\/cashfree\/verify$/;
+const upiVerifyOrderLimiter = createWindowLimiter({ max: 40, windowMs: 60 * 1000 });
+const upiVerifyIpLimiter = createWindowLimiter({ max: 1200, windowMs: 60 * 1000 });
+
+async function checkUpiVerifyRateLimit(request, orderId) {
+  const perOrder = upiVerifyOrderLimiter.check(orderId);
+  const perIp = upiVerifyIpLimiter.check(await clientIpHash(request));
+  if (!perOrder.allowed || !perIp.allowed) return json({ error: "Too many requests. Please slow down." }, 429);
+  return null;
 }
 
 async function checkReadRateLimit(request, env) {
@@ -4240,9 +4259,12 @@ async function adminOrders(env, cafe) {
   const dayStart = cafeDayStart(settings.tzOffsetMin);
 
   // The 24-hour window keeps the board tidy, but an order still sitting in "new" from last night
-  // must not disappear from the kitchen just because the clock rolled over.
+  // must not disappear from the kitchen just because the clock rolled over. The 100 kept are the ones
+  // staff still have to act on (open, or not paid and not cancelled) first, then the newest, so a busy
+  // day can't push a served-but-unpaid ticket off the board; the board still gets them newest first.
   const { results: orders } = await env.DB.prepare(
-    "SELECT id, table_id, table_label, note, status, total_cents, paid_cents, items_added, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, location_verdict, location_distance_m, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) ORDER BY created_at DESC LIMIT 100"
+    "SELECT * FROM (SELECT id, table_id, table_label, note, status, total_cents, paid_cents, items_added, payment_method, payment_status, payment_ref, payment_txn, paid_at, queue_no, created_at, updated_at, auto_advanced, location_verdict, location_distance_m, (SELECT reward FROM order_customer oc WHERE oc.order_id = orders.id AND oc.cafe_id = orders.cafe_id) AS loyalty_reward FROM orders WHERE cafe_id = ? AND (created_at >= ? OR status IN ('new', 'preparing', 'ready')) " +
+      `ORDER BY CASE WHEN status IN ('new', 'preparing', 'ready') OR (NOT ${PAID_SQL} AND status != 'cancelled') THEN 0 ELSE 1 END, created_at DESC LIMIT 100) ORDER BY created_at DESC`
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -4280,7 +4302,8 @@ async function adminOrders(env, cafe) {
        COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN 1 ELSE 0 END), 0) AS settled_orders,
        COALESCE(SUM(CASE WHEN payment_status = 'confirmed' THEN total_cents ELSE 0 END), 0) AS online_cents,
        COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} THEN total_cents ELSE 0 END), 0) AS counter_cents,
-       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents - paid_cents ELSE 0 END), 0) AS pending_cents
+       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents - paid_cents ELSE 0 END), 0) AS pending_cents,
+       COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN 1 ELSE 0 END), 0) AS unpaid_orders
      FROM orders WHERE cafe_id = ? AND created_at >= ?`
   )
     .bind(cafe.id, dayStart)
@@ -4300,6 +4323,7 @@ async function adminOrders(env, cafe) {
     onlineCents: Number(day.online_cents) || 0,
     counterCents: Number(day.counter_cents) || 0,
     pendingCents: Number(day.pending_cents) || 0,
+    unpaidOrders: Number(day.unpaid_orders) || 0,
     settledOrders,
     averageCents: settledOrders ? Math.round(Number(day.collected_cents) / settledOrders) : 0,
     openOrders: Number(openNow && openNow.value) || 0,
@@ -4365,7 +4389,7 @@ async function adminSalesCsv(env, cafe, url) {
   });
 }
 
-async function adminUpdateOrder(request, env, cafe, id) {
+async function adminUpdateOrder(request, env, cafe, id, ctx) {
   const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
   if (!csrf.ok) {
     return json({ error: "That request couldn't be verified. Reload the board and try again." }, 403);
@@ -4426,6 +4450,18 @@ async function adminUpdateOrder(request, env, cafe, id) {
     sets.push(...parts.sets);
     params.push(...parts.params);
     guardPaid = parts.guardPaid;
+    // "Payment received" on a ticket with a UPI request open: if that payment already cleared, settle it
+    // first, so the guarded update below answers "already paid online" and cash is never taken on top.
+    if (paymentStatus === "counter" && paymentProvider(env) === "cashfree") {
+      const order = await env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`)
+        .bind(id, cafe.id)
+        .first();
+      if (order && order.payment_ref && order.payment_status !== "confirmed" && ["cashfree", "counter"].includes(order.payment_method)) {
+        const settled = await settleCashfreeOrder(env, cafe, order, ctx, "staff-counter");
+        // shortcut: an unreachable gateway does not block the counter; the refund log in markOnlinePaid covers it.
+        if (settled.unreachable) console.error("Cashfree unreachable before a counter payment", { order: id });
+      }
+    }
   }
 
   if (sets.length === 0) return json({ error: "Nothing to update." }, 400);

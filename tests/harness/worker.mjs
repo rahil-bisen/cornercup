@@ -962,6 +962,20 @@ export default {
       return json({ cancelled: await expireUnpaidOrders(env) });
     }
 
+    // Test-only: many orders at once, each { id, status, paymentStatus, paidAt, createdAt, totalCents }.
+    if (url.pathname === "/orders-bulk") {
+      const cafeId = Number(body.cafeId);
+      await env.DB.batch(
+        (body.rows || []).map((r) =>
+          env.DB.prepare(
+            "INSERT INTO orders (id, cafe_id, table_id, table_label, note, status, total_cents, payment_method, payment_status, paid_at, created_at, updated_at) " +
+              "VALUES (?, ?, 0, 'Counter', '', ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(String(r.id), cafeId, r.status, Number(r.totalCents || 10000), r.paymentStatus === "confirmed" ? "upi" : "counter", r.paymentStatus, r.paidAt || null, r.createdAt, r.createdAt)
+        )
+      );
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/order-count") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ?").bind(Number(body.cafeId)).first();
       return json({ count: Number(row.n) });

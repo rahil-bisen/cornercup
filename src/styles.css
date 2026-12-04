@@ -1361,6 +1361,16 @@ button {
   gap: 6px;
 }
 
+.owing-list {
+  margin: 0 0 12px;
+}
+.owing-list li {
+  border-color: var(--amber);
+}
+.owing-list .btn {
+  margin-left: auto;
+}
+
 .done-list li {
   display: flex;
   align-items: center;
@@ -4806,7 +4816,8 @@ select,
 }
 .swipe-remove {
   position: absolute;
-  inset: 0 0 0 auto;
+  /* 1px in from the row's edges, so no sliver of red outlines the quantity and price at rest. */
+  inset: 1px 1px 1px auto;
   width: 88px;
   border: 0;
   background: #c4361b;
