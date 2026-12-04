@@ -4253,6 +4253,9 @@ function nextCafeMidnight(offsetMinutes) {
   return new Date(Date.parse(cafeDayStart(offsetMinutes)) + 86_400_000).toISOString();
 }
 
+// Café id → when the board last ran the midnight reopen (per isolate).
+const boardReopenedAt = new Map();
+
 async function adminOrders(env, cafe) {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const settings = cafeSettings(cafe);
@@ -4271,11 +4274,16 @@ async function adminOrders(env, cafe) {
 
   // Each line carries its menu item and whether it is on today, so the board can mark it out of stock
   // in one tap and warn about unpaid orders that hold something already gone.
-  await reopenTodaysItems(env, cafe.id);
+  // The board polls every few seconds; the midnight reopen only needs a look once a minute.
+  if (Date.now() - (boardReopenedAt.get(cafe.id) || 0) >= 60_000) {
+    boardReopenedAt.set(cafe.id, Date.now());
+    await reopenTodaysItems(env, cafe.id);
+  }
+  // Lines for the orders just read, not for every order of the last 24 hours.
   const { results: items } = await env.DB.prepare(
-    "SELECT oi.order_id, oi.menu_item_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options, oi.add_round, mi.available AS item_available FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id AND mi.cafe_id = o.cafe_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
+    "SELECT oi.order_id, oi.menu_item_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options, oi.add_round, mi.available AS item_available FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id AND mi.cafe_id = o.cafe_id WHERE o.cafe_id = ? AND oi.order_id IN (SELECT value FROM json_each(?)) ORDER BY oi.id ASC"
   )
-    .bind(cafe.id, cutoff)
+    .bind(cafe.id, JSON.stringify(orders.map((order) => order.id)))
     .all();
 
   const grouped = new Map();
@@ -4296,23 +4304,19 @@ async function adminOrders(env, cafe) {
   }
 
   const day = await env.DB.prepare(
+    // Cancelled orders never count, as in worker/sales.js, so the board and Sales agree.
     `SELECT
-       COUNT(*) AS orders,
-       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN total_cents ELSE paid_cents END), 0) AS collected_cents,
-       COALESCE(SUM(CASE WHEN ${PAID_SQL} THEN 1 ELSE 0 END), 0) AS settled_orders,
-       COALESCE(SUM(CASE WHEN payment_status = 'confirmed' THEN total_cents ELSE 0 END), 0) AS online_cents,
-       COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} THEN total_cents ELSE 0 END), 0) AS counter_cents,
+       COALESCE(SUM(CASE WHEN status != 'cancelled' THEN 1 ELSE 0 END), 0) AS orders,
+       COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 0 WHEN ${PAID_SQL} THEN total_cents ELSE paid_cents END), 0) AS collected_cents,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS sale_cents,
+       COALESCE(SUM(CASE WHEN ${PAID_SQL} AND status != 'cancelled' THEN 1 ELSE 0 END), 0) AS settled_orders,
+       COALESCE(SUM(CASE WHEN payment_status = 'confirmed' AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS online_cents,
+       COALESCE(SUM(CASE WHEN ${CASH_TAKEN_SQL} AND status != 'cancelled' THEN total_cents ELSE 0 END), 0) AS counter_cents,
        COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN total_cents - paid_cents ELSE 0 END), 0) AS pending_cents,
        COALESCE(SUM(CASE WHEN NOT (${PAID_SQL}) AND status != 'cancelled' THEN 1 ELSE 0 END), 0) AS unpaid_orders
      FROM orders WHERE cafe_id = ? AND created_at >= ?`
   )
     .bind(cafe.id, dayStart)
-    .first();
-
-  const openNow = await env.DB.prepare(
-    "SELECT COUNT(*) AS value FROM orders WHERE cafe_id = ? AND status IN ('new', 'preparing', 'ready')"
-  )
-    .bind(cafe.id)
     .first();
 
   const settledOrders = Number(day.settled_orders) || 0;
@@ -4325,8 +4329,8 @@ async function adminOrders(env, cafe) {
     pendingCents: Number(day.pending_cents) || 0,
     unpaidOrders: Number(day.unpaid_orders) || 0,
     settledOrders,
-    averageCents: settledOrders ? Math.round(Number(day.collected_cents) / settledOrders) : 0,
-    openOrders: Number(openNow && openNow.value) || 0,
+    // Fully paid orders only: a part payment before added items is not a bill.
+    averageCents: settledOrders ? Math.round(Number(day.sale_cents) / settledOrders) : 0,
   };
 
   return json({
@@ -5260,7 +5264,11 @@ async function adminUpdateItem(request, env, cafe, id) {
     return json({ error: "Today only goes with available." }, 400);
   }
   let offUntil = existing.off_until;
-  if ("available" in body) offUntil = !body.available && body.today ? nextCafeMidnight(cafeSettings(cafe).tzOffsetMin) : null;
+  // Saving an edit that repeats the current availability (an "Out today" item still off) keeps its
+  // midnight return; only a real change, or a fresh "today" tap, decides it again.
+  if ("available" in body && (body.available !== Boolean(existing.available) || body.today)) {
+    offUntil = !body.available && body.today ? nextCafeMidnight(cafeSettings(cafe).tzOffsetMin) : null;
+  }
   if ("diet" in body) {
     touched = true;
     const diet = parseDiet(body.diet);
@@ -5483,6 +5491,8 @@ async function adminRemoveImage(request, env, cafe, id) {
   return json({ ok: true, imageUrl: null, hasCustomImage: false });
 }
 
+const MAX_TABLES = 100;
+
 async function adminCreateTable(request, env, cafe) {
   const csrf = await verifyCsrf(request, env, cookieName(cafe), ownerSessionIdOf);
   if (!csrf.ok) {
@@ -5490,22 +5500,22 @@ async function adminCreateTable(request, env, cafe) {
   }
   const body = await readJson(request, BODY_LIMITS.table);
 
-  // Ids stay globally unique; the number a guest sees counts up within this café only.
-  const ids = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS value FROM tables").first();
-  const numbers = await env.DB.prepare("SELECT COALESCE(MAX(number), 0) AS value FROM tables WHERE cafe_id = ?")
-    .bind(cafe.id)
-    .first();
-
-  const id = (ids ? ids.value : 0) + 1;
-  const number = (numbers ? numbers.value : 0) + 1;
-  const label = String((body && body.label) || "").trim().slice(0, 40) || `Table ${number}`;
+  // Ids stay globally unique; the number a guest sees counts up within this café only. Both are worked
+  // out inside the one INSERT, so two taps at once can't pick the same id or number.
+  const label = String((body && body.label) || "").trim().slice(0, 40);
   const seats = Math.max(1, Math.min(20, Number(body && body.seats) || 2));
+  const row = await env.DB.prepare(
+    "INSERT INTO tables (id, cafe_id, number, label, seats) " +
+      "SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM tables), ?1, n, COALESCE(NULLIF(?2, ''), 'Table ' || n), ?3 " +
+      "FROM (SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tables WHERE cafe_id = ?1) " +
+      `WHERE (SELECT COUNT(*) FROM tables WHERE cafe_id = ?1) < ${MAX_TABLES} ` +
+      "RETURNING number, label, seats"
+  )
+    .bind(cafe.id, label, seats)
+    .first();
+  if (!row) return json({ error: `A café can have up to ${MAX_TABLES} tables.` }, 409);
 
-  await env.DB.prepare("INSERT INTO tables (id, cafe_id, number, label, seats) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, cafe.id, number, label, seats)
-    .run();
-
-  return json({ table: { id: number, label, seats } }, 201);
+  return json({ table: { id: row.number, label: row.label, seats: row.seats } }, 201);
 }
 
 /* ------------------------------------------------------------------- utils */
