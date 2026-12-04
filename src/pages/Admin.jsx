@@ -318,6 +318,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
   // The list follows the saved service mode, so a mode change in Café setup updates it without a reload.
   const tabs = [
     ["orders", "Orders"],
+    ["today", "Today's menu"],
     ["sales", "Sales"],
     ["loyalty", "Loyalty"],
     ["winback", "Win-back"],
@@ -412,6 +413,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         {activeTab === "orders" && (
           <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
         )}
+        {activeTab === "today" && <TodayTab call={call} />}
         {activeTab === "sales" && <SalesTab call={call} />}
         {activeTab === "loyalty" && <LoyaltyTab call={call} />}
         {activeTab === "winback" && <WinbackTab call={call} />}
@@ -430,6 +432,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 // gateway, where an unpaid ticket means the guest has not paid yet and the kitchen should wait.
 // Paid online, or staff pressed "Payment received" (which stamps paidAt). A guest who only chose to pay
 // at the counter still owes the bill.
+const isOpen = (order) => ["new", "preparing", "ready"].includes(order.status);
 const settled = (order) => order.paymentStatus === "confirmed" || (order.paymentStatus === "counter" && Boolean(order.paidAt));
 
 function OrdersTab({ call, cafe, counterOnly = false }) {
@@ -627,6 +630,20 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     } catch (err) {
       setError(err.message);
       if (err.code === "order_changed") await load();
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // "Paneer just ran out": the same switch as Today's menu, off until the café's midnight, from the
+  // ticket the owner is already reading. The reload shows the tag and any unpaid order to call about.
+  const markOutOfStock = async (orderId, item) => {
+    setBusy(orderId);
+    try {
+      await call(`/api/admin/menu/${item.menuItemId}`, { method: "PATCH", body: JSON.stringify({ available: false, today: true }) });
+      await load();
+    } catch (err) {
+      setError(err.message);
     } finally {
       setBusy("");
     }
@@ -861,6 +878,11 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                           )}
                         </p>
                         <p className="order-id">{hasDailyNumber(order) ? order.tableLabel : `#${order.id}`}</p>
+                        {isOpen(order) && !settled(order) && order.items.some((item) => item.outOfStock) && (
+                          <p className="stock-warning" role="note">
+                            ⚠ Has an item that's out of stock. Call the guest before they pay.
+                          </p>
+                        )}
                         {(order.paymentTxn || order.paymentRef) && (
                           <p className="order-id">{order.paymentTxn || order.paymentRef}</p>
                         )}
@@ -886,6 +908,22 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                               <LineOptions options={item.options} ticket />
                               {item.note && <span className="order-item-note">“{item.note}”</span>}
                             </span>
+                            {item.outOfStock ? (
+                              <span className="stock-tag">Out of stock</span>
+                            ) : (
+                              isOpen(order) &&
+                              item.menuItemId != null && (
+                                <button
+                                  type="button"
+                                  className="stock-btn"
+                                  onClick={() => markOutOfStock(order.id, item)}
+                                  disabled={busy === order.id}
+                                  aria-label={`Mark ${item.name} out of stock for today`}
+                                >
+                                  Out of stock
+                                </button>
+                              )
+                            )}
                           </li>
                         </Fragment>
                       ))}
@@ -1384,6 +1422,77 @@ function SettingsTab({ call, onSaved }) {
         The name, phone, email and address appear across the guest site, including the policy pages payment providers
         review. Menu and tables live in their own tabs.
       </p>
+    </section>
+  );
+}
+
+// The 7am check: one tap per item for "today I have this / today I don't". Out-for-today items come
+// back on their own after the café's midnight; the Menu tab's Sold out switch is the lasting one.
+function TodayTab({ call }) {
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    call("/api/admin/menu")
+      .then((payload) => setItems(payload.items))
+      .catch((err) => setError(err.message));
+  }, [call]);
+
+  const flip = async (item) => {
+    setBusy(item.id);
+    try {
+      const payload = await call(`/api/admin/menu/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(item.available ? { available: false, today: true } : { available: true }),
+      });
+      setItems((list) => list.map((it) => (it.id === item.id ? { ...it, ...payload.item } : it)));
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const out = items ? items.filter((it) => !it.available).length : 0;
+  return (
+    <section>
+      <div className="board-head-row">
+        <h1>Today's menu</h1>
+        <p className="muted small">
+          {items ? (out ? `${out} out today` : "Everything is on") : ""} · resets at midnight
+        </p>
+      </div>
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+      {!items && !error && <p className="muted">Loading menu…</p>}
+      {items && !items.length && <p className="muted">No menu items yet. Add them in the Menu tab.</p>}
+      {items && (
+        <ul className="today-list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={`today-row${item.available ? "" : " off"}`}
+                onClick={() => flip(item)}
+                disabled={busy === item.id}
+                aria-pressed={item.available}
+                aria-label={`${item.name} available today`}
+              >
+                <span className="today-emoji" aria-hidden="true">
+                  {item.emoji}
+                </span>
+                <span className="today-name">{item.name}</span>
+                <span className="today-state">{item.available ? "Have it" : item.offToday ? "Out today" : "Sold out"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

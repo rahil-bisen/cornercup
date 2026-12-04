@@ -1105,6 +1105,7 @@ async function getMenu(env, url, cafe) {
     if (!table) return json({ error: "We couldn't find that table. Please scan the QR code again." }, 404);
   }
 
+  await reopenTodaysItems(env, cafe.id);
   const { results } = await env.DB.prepare(
     "SELECT id, category, name, description, price_cents, emoji, available, diet, image_key, image_updated_at FROM menu_items WHERE cafe_id = ? ORDER BY sort ASC, name ASC"
   )
@@ -1566,6 +1567,7 @@ async function createOrder(request, env, cafe) {
 
   const ids = [...normalized.wanted.keys()];
   const placeholders = ids.map(() => "?").join(",");
+  await reopenTodaysItems(env, cafe.id);
   const { results: menuRows } = await env.DB.prepare(
     `SELECT id, name, emoji, price_cents, available, serve_instantly FROM menu_items WHERE id IN (${placeholders}) AND cafe_id = ?`
   )
@@ -1960,6 +1962,7 @@ async function addOrderItems(request, env, cafe, id, ctx) {
 
   // Same checks and prices as a new order: on this café's menu, available, options valid, priced here.
   const ids = [...normalized.wanted.keys()];
+  await reopenTodaysItems(env, cafe.id);
   const { results: menuRows } = await env.DB.prepare(
     `SELECT id, name, emoji, price_cents, available, serve_instantly FROM menu_items WHERE id IN (${ids.map(() => "?").join(",")}) AND cafe_id = ?`
   )
@@ -4218,6 +4221,18 @@ function cafeDayStart(offsetMinutesRaw, nowMs = Date.now()) {
   return new Date(midnight - offsetMinutes * 60 * 1000).toISOString();
 }
 
+// Items marked out "for today" come back once the café's day has rolled over. Run before anything reads
+// availability, so there is no scheduled job to forget.
+async function reopenTodaysItems(env, cafeId) {
+  await env.DB.prepare("UPDATE menu_items SET available = 1, off_until = NULL WHERE cafe_id = ? AND off_until IS NOT NULL AND off_until <= ?")
+    .bind(cafeId, new Date().toISOString())
+    .run();
+}
+
+function nextCafeMidnight(offsetMinutes) {
+  return new Date(Date.parse(cafeDayStart(offsetMinutes)) + 86_400_000).toISOString();
+}
+
 async function adminOrders(env, cafe) {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const settings = cafeSettings(cafe);
@@ -4231,8 +4246,11 @@ async function adminOrders(env, cafe) {
     .bind(cafe.id, cutoff)
     .all();
 
+  // Each line carries its menu item and whether it is on today, so the board can mark it out of stock
+  // in one tap and warn about unpaid orders that hold something already gone.
+  await reopenTodaysItems(env, cafe.id);
   const { results: items } = await env.DB.prepare(
-    "SELECT oi.order_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options, oi.add_round FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
+    "SELECT oi.order_id, oi.menu_item_id, oi.name, oi.emoji, oi.price_cents, oi.qty, oi.note, oi.options, oi.add_round, mi.available AS item_available FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id AND mi.cafe_id = o.cafe_id WHERE o.cafe_id = ? AND (o.created_at >= ? OR o.status IN ('new', 'preparing', 'ready')) ORDER BY oi.id ASC"
   )
     .bind(cafe.id, cutoff)
     .all();
@@ -4241,6 +4259,9 @@ async function adminOrders(env, cafe) {
   for (const item of items) {
     if (!grouped.has(item.order_id)) grouped.set(item.order_id, []);
     grouped.get(item.order_id).push({
+      // null when the item has since been deleted from the menu: nothing to mark then.
+      menuItemId: item.item_available == null ? null : item.menu_item_id,
+      outOfStock: item.item_available === 0,
       name: item.name,
       emoji: item.emoji,
       priceCents: item.price_cents,
@@ -4981,8 +5002,9 @@ function parseDiet(value) {
 }
 
 async function adminMenu(env, cafe) {
+  await reopenTodaysItems(env, cafe.id);
   const { results } = await env.DB.prepare(
-    "SELECT id, category, name, description, price_cents, emoji, available, diet, serve_instantly, image_key, image_updated_at FROM menu_items WHERE cafe_id = ? ORDER BY sort ASC, name ASC"
+    "SELECT id, category, name, description, price_cents, emoji, available, off_until, diet, serve_instantly, image_key, image_updated_at FROM menu_items WHERE cafe_id = ? ORDER BY sort ASC, name ASC"
   )
     .bind(cafe.id)
     .all();
@@ -4996,6 +5018,7 @@ async function adminMenu(env, cafe) {
       priceCents: row.price_cents,
       emoji: row.emoji,
       available: Boolean(row.available),
+      offToday: Boolean(row.off_until),
       diet: dietOf(row.diet),
       imageUrl: itemImageUrl(cafe, row.id, row.image_key, row.image_updated_at),
       hasCustomImage: Boolean(row.image_key),
@@ -5046,6 +5069,7 @@ const EDITABLE_MENU_FIELDS = new Set([
   "description",
   "emoji",
   "available",
+  "today",
   "priceCents",
   "diet",
   "serveInstantly",
@@ -5073,7 +5097,7 @@ async function adminUpdateItem(request, env, cafe, id) {
   // Resolve the current row once, before applying anything. The item must belong to this café, and a
   // PATCH that touches nothing is still a no-op rather than a created row.
   const existing = await env.DB.prepare(
-    "SELECT id, category, name, description, price_cents, emoji, available, diet, serve_instantly FROM menu_items WHERE id = ? AND cafe_id = ?"
+    "SELECT id, category, name, description, price_cents, emoji, available, off_until, diet, serve_instantly FROM menu_items WHERE id = ? AND cafe_id = ?"
   )
     .bind(id, cafe.id)
     .first();
@@ -5160,6 +5184,13 @@ async function adminUpdateItem(request, env, cafe, id) {
     }
     next.available = body.available;
   }
+  // "today: true" with available false is the Today's menu switch: off until the café's next midnight.
+  // Any other availability change clears that, so the full menu's Sold out switch stays put.
+  if ("today" in body && (typeof body.today !== "boolean" || !("available" in body))) {
+    return json({ error: "Today only goes with available." }, 400);
+  }
+  let offUntil = existing.off_until;
+  if ("available" in body) offUntil = !body.available && body.today ? nextCafeMidnight(cafeSettings(cafe).tzOffsetMin) : null;
   if ("diet" in body) {
     touched = true;
     const diet = parseDiet(body.diet);
@@ -5180,13 +5211,13 @@ async function adminUpdateItem(request, env, cafe, id) {
   if (!touched) return json({ error: "Nothing to update." }, 400);
 
   const result = await env.DB.prepare(
-    "UPDATE menu_items SET category = ?, name = ?, description = ?, price_cents = ?, emoji = ?, available = ?, diet = ?, serve_instantly = ? WHERE id = ? AND cafe_id = ?"
+    "UPDATE menu_items SET category = ?, name = ?, description = ?, price_cents = ?, emoji = ?, available = ?, off_until = ?, diet = ?, serve_instantly = ? WHERE id = ? AND cafe_id = ?"
   )
-    .bind(next.category, next.name, next.description, next.priceCents, next.emoji, next.available ? 1 : 0, next.diet, next.serveInstantly ? 1 : 0, id, cafe.id)
+    .bind(next.category, next.name, next.description, next.priceCents, next.emoji, next.available ? 1 : 0, offUntil, next.diet, next.serveInstantly ? 1 : 0, id, cafe.id)
     .run();
 
   if (!result.meta || !result.meta.changes) return json({ error: "Item not found." }, 404);
-  return json({ ok: true, item: { id, ...next } });
+  return json({ ok: true, item: { id, ...next, offToday: Boolean(offUntil) } });
 }
 
 // Lets a new outlet clear the starter menu and start again from the seeded list.

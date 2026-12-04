@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -305,6 +305,9 @@ export const MIGRATIONS = [
   "ALTER TABLE cafes ADD COLUMN location_check TEXT NOT NULL DEFAULT 'pay_at_counter_only'",
   "ALTER TABLE orders ADD COLUMN location_verdict TEXT",
   "ALTER TABLE orders ADD COLUMN location_distance_m INTEGER",
+  // Today's menu (v7): an item the owner marks out for today carries the café's next midnight here and
+  // comes back on its own after it. NULL means an ordinary sold-out switch, which stays until changed.
+  "ALTER TABLE menu_items ADD COLUMN off_until TEXT",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.

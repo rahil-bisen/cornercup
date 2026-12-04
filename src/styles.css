@@ -5015,3 +5015,94 @@ select,
   line-height: 1.25;
   color: var(--ink-soft);
 }
+
+/* Today's menu: whole-row buttons, big enough to tap one-handed at the counter. */
+.today-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.today-row {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.today-emoji {
+  font-size: 1.4rem;
+}
+.today-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 600;
+}
+.today-state {
+  flex: none;
+  min-width: 84px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.today-row.off .today-name {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+.today-row.off .today-state {
+  background: #f3e3dc;
+  color: var(--accent);
+}
+.today-row:disabled {
+  opacity: 0.6;
+}
+
+/* Order board: mark an item out of stock from the ticket itself. */
+.order-items li > .stock-btn,
+.order-items li > .stock-tag {
+  margin-left: auto;
+  flex: none;
+  align-self: flex-start;
+}
+.stock-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stock-tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f3e3dc;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.stock-warning {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fbeee8;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
