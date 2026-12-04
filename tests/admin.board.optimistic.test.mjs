@@ -68,10 +68,15 @@ const deferred = () => {
 };
 
 // `patch` answers every PATCH; it may return a promise the test resolves later.
-async function mount({ orders = [], menu = [], patch, mode = "tables" }) {
+// `post` answers POSTs and `get` may answer any GET first (return nothing to fall through).
+async function mount({ orders = [], menu = [], patch, mode = "tables", post, get, calls = [] }) {
   globalThis.fetch = async (url, options = {}) => {
     const rest = (String(url).match(/\/api\/cafes\/[^/]+\/(.*)$/) || [])[1] || "";
+    calls.push(`${options.method || "GET"} ${rest}`);
     if (options.method === "PATCH") return patch(rest, JSON.parse(options.body));
+    if (options.method === "POST" && post) return post(rest, JSON.parse(options.body || "{}"));
+    const custom = get && get(rest);
+    if (custom) return custom;
     if (rest === "config") return json({ currency: "INR", slug: "c", cafe: { name: "Cafe" }, service: { mode }, payments: { provider: "none", gateway: null } });
     if (rest === "admin/session") return json({ ok: true, expiresIn: 3600, csrfToken: "csrf" });
     if (rest === "admin/orders") return json({ orders: typeof orders === "function" ? orders() : orders, statistics: null });
@@ -161,11 +166,20 @@ test("a failed Today's menu save puts the row back as the server has it and mark
   }
 });
 
-test("Out of stock greys every matching line at once and flashes a tick", async () => {
+test("Out of stock asks first, greys every matching line at once, flashes a tick and offers Undo", async () => {
   const held = deferred();
   const orders = [order("A1"), order("A2")];
-  const page = await mount({ orders, patch: () => held.promise });
+  const sent = [];
+  const asked = [];
+  let answer = false;
+  window.confirm = (message) => (asked.push(message), answer);
+  const page = await mount({ orders, patch: (rest, body) => (sent.push([rest, body]), sent.length === 1 ? held.promise : json({ ok: true })) });
   try {
+    await page.click(page.container.querySelector(".stock-btn"));
+    assert.equal(asked[0], "Mark Paneer Roll out of stock for everyone until midnight?");
+    assert.equal(sent.length, 0, "a No changes nothing");
+    assert.equal(page.container.querySelectorAll("li.is-out").length, 0);
+    answer = true;
     await page.click(page.container.querySelector(".stock-btn"));
     const out = page.container.querySelectorAll("li.is-out");
     assert.equal(out.length, 2, "both orders' Paneer Roll lines, before the reply");
@@ -174,6 +188,12 @@ test("Out of stock greys every matching line at once and flashes a tick", async 
     assert.ok(tags.every((t) => t.classList.contains("just") && t.textContent.includes("✓")));
     held.resolve(json({ ok: true }));
     await page.flush();
+    const undo = [...page.container.querySelectorAll(".undo-notice button")].find((b) => b.textContent === "Undo");
+    assert.ok(undo, "an Undo after it saved");
+    await page.click(undo);
+    await page.flush();
+    assert.deepEqual(sent[1], ["admin/menu/7", { available: true }]);
+    assert.equal(page.container.querySelector(".undo-notice"), null);
   } finally {
     await page.unmount();
   }
@@ -239,6 +259,115 @@ test("served but unpaid stays in sight, and Payment received clears it on the ta
     assert.deepEqual(sent, [{ paymentStatus: "counter" }]);
     held.resolve(json({ ok: true }));
     await page.flush();
+  } finally {
+    await page.unmount();
+  }
+});
+
+// React reads typed text through the native value setter and an input event.
+async function typeInto(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+const button = (page, text) => [...page.container.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
+const showScreen = async () => {
+  Object.defineProperty(window.document, "visibilityState", { value: "visible", configurable: true });
+  await act(async () => window.document.dispatchEvent(new window.Event("visibilitychange")));
+};
+
+test("the board keeps polling behind another tab and stays mounted", async () => {
+  const calls = [];
+  const page = await mount({ orders: [order("K1")], patch: () => json({ ok: true }), calls });
+  try {
+    await page.click(page.tab("Sales"));
+    await page.flush();
+    const board = page.container.querySelector(".board");
+    assert.ok(board, "the board is still in the page");
+    assert.ok(board.closest(".admin-body").hidden, "just hidden");
+    const before = calls.filter((c) => c === "GET admin/orders").length;
+    await showScreen();
+    await page.flush();
+    assert.ok(calls.filter((c) => c === "GET admin/orders").length > before, "still polling while Sales is open");
+    await page.click(page.tab("Orders"));
+    assert.equal(page.container.querySelector(".board"), board, "the same board, not a fresh mount");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("a refused Payment received stays on screen through the next poll", async () => {
+  const page = await mount({
+    orders: [order("E1", { status: "served" })],
+    patch: () => json({ error: "This order was already paid online, so it doesn't need paying at the counter." }, 409),
+  });
+  try {
+    await page.click(button(page, "Payment received"));
+    await page.flush();
+    const alert = () => page.container.querySelector(".alert");
+    assert.match(alert().textContent, /already paid online/);
+    await showScreen();
+    await page.flush();
+    assert.ok(alert(), "a poll does not wipe it");
+    assert.match(alert().textContent, /already paid online/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("a cancelled paid order shows the refund, and cancelling a paid order says so", async () => {
+  const paid = { paymentStatus: "confirmed", paymentMethod: "upi", paidAt: new Date().toISOString(), queueNo: 12 };
+  const asked = [];
+  window.confirm = (message) => (asked.push(message), false);
+  const page = await mount({ orders: [order("X1", { ...paid, status: "cancelled" }), order("X2", { ...paid, status: "preparing" })], patch: () => json({ ok: true }) });
+  try {
+    await page.click([...page.container.querySelectorAll(".link-btn")].find((b) => /Show completed/.test(b.textContent)));
+    assert.match(page.container.querySelector(".done-list .refund-tag").textContent, /Refund ₹290\.00/);
+    await page.click(button(page, "Cancel"));
+    assert.equal(asked[0], "Cancel order #12? The guest will see it was cancelled by the café. This order is already paid, so you'll need to refund ₹290.00.");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("turning on two-factor keeps the recovery codes on screen and offers to sign in again", async () => {
+  const calls = [];
+  let confirmed = false;
+  const page = await mount({
+    calls,
+    patch: () => json({ ok: true }),
+    // After confirm the server has ended this session: any read would answer 401 and sign out.
+    get: (rest) =>
+      rest === "admin/mfa"
+        ? confirmed
+          ? json({ error: "Signed out" }, 401)
+          : json({ available: true, enabled: false, managed: false })
+        : rest === "admin/sessions"
+          ? json({ sessions: [] })
+          : null,
+    post: (rest) => {
+      if (rest === "admin/mfa/enroll") return json({ secret: "SECRET", otpauth: "otpauth://totp/x" });
+      if (rest === "admin/mfa/confirm") {
+        confirmed = true;
+        return json({ recoveryCodes: ["AAAA-1111", "BBBB-2222"] });
+      }
+      return json({});
+    },
+  });
+  try {
+    await page.click(page.tab("Security"));
+    await page.flush();
+    await typeInto(page.container.querySelector('input[type="password"]'), "owner-password");
+    await page.click(button(page, "Set up two-factor"));
+    await page.flush();
+    await typeInto(page.container.querySelector('input[placeholder="123456"]'), "123456");
+    await page.click(button(page, "Turn on two-factor"));
+    await page.flush();
+    assert.match(page.container.textContent, /AAAA-1111/, "the codes are still on screen");
+    assert.ok(button(page, "Done, sign in again"));
+    assert.equal(calls.filter((c) => c === "GET admin/mfa").length, 1, "no reload after the session ended");
   } finally {
     await page.unmount();
   }

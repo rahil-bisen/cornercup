@@ -410,10 +410,12 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         ))}
       </nav>
 
+      {/* Orders stays mounted behind the other tabs, so its poll, new-order sound and tab title keep going. */}
+      <div className="admin-body" hidden={activeTab !== "orders"}>
+        <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} counterService={counterService} />
+      </div>
+      {activeTab !== "orders" && (
       <div className="admin-body tab-fade" key={activeTab}>
-        {activeTab === "orders" && (
-          <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} counterService={counterService} />
-        )}
         {activeTab === "today" && <TodayTab call={call} />}
         {activeTab === "sales" && <SalesTab call={call} />}
         {activeTab === "loyalty" && <LoyaltyTab call={call} />}
@@ -424,6 +426,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         {activeTab === "settings" && <SettingsTab call={call} onSaved={onSettingsSaved} />}
         {activeTab === "security" && <SecurityTab call={call} onSignOut={onSignOut} />}
       </div>
+      )}
     </div>
   );
 }
@@ -436,6 +439,14 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 const reducedMotion = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 const isOpen = (order) => ["new", "preparing", "ready"].includes(order.status);
 const settled = (order) => order.paymentStatus === "confirmed" || (order.paymentStatus === "counter" && Boolean(order.paidAt));
+// Money taken on a ticket, which a cancel has to give back.
+const refundCents = (order) => (settled(order) ? order.totalCents : Number(order.paidCents) || 0);
+// An action's error stays this long (or until the next action succeeds) before a poll may clear it.
+const ACTION_ERROR_MS = 10 * 1000;
+// Only an order placed this recently is "new": one that merely came back into the 100 kept is not.
+const FRESH_ORDER_MS = 2 * 60 * 1000;
+// One AudioContext for the page: browsers limit how many a page may open.
+let boardAudio = null;
 // What the card shows the moment a payment is tapped, before the server answers.
 const paidFields = (paymentStatus) => {
   const paidAt = new Date().toISOString();
@@ -464,8 +475,14 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
   // then asks for one tap instead of failing silently.
   const [soundBlocked, setSoundBlocked] = useState(false);
   const seen = useRef(null);
-  const audio = useRef(null);
   const soundRef = useRef(sound);
+  // The latest load answers for the board; a poll waits for the one still running. `pending` holds
+  // orders with a PATCH in flight, whose rows a poll leaves as the board shows them.
+  const loadSeq = useRef(0);
+  const loading = useRef(false);
+  const pending = useRef(new Set());
+  const errorAt = useRef(0);
+  const [undoOut, setUndoOut] = useState(null);
 
   soundRef.current = sound;
   const counterOnlyRef = useRef(counterOnly);
@@ -476,8 +493,9 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
   const audioContext = useCallback(() => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
-    audio.current = audio.current || new AudioCtx();
-    return audio.current;
+    // A closed context can never play again, so only then is a new one made.
+    if (!boardAudio || boardAudio.state === "closed") boardAudio = new AudioCtx();
+    return boardAudio;
   }, []);
 
   // Two rising notes, built on the fly so the board ships no audio file. If the browser is still
@@ -549,13 +567,33 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
     };
   }, [sound, audioContext, unlockSound]);
 
-  const load = useCallback(async () => {
+  const showError = useCallback((message) => {
+    errorAt.current = Date.now();
+    setError(message);
+  }, []);
+  const clearError = useCallback(() => {
+    errorAt.current = 0;
+    setError("");
+  }, []);
+
+  // `keepError` after a failed action, so its message stays on screen; a poll clears only its own
+  // errors, or an action's once ACTION_ERROR_MS has passed.
+  const load = useCallback(async ({ keepError = false, poll = false } = {}) => {
+    if (poll && loading.current) return;
+    const mine = ++loadSeq.current;
+    loading.current = true;
+    const actionErrorShowing = () => Date.now() - errorAt.current < ACTION_ERROR_MS;
     try {
       const payload = await call("/api/admin/orders");
+      if (mine !== loadSeq.current) return;
       const next = payload.orders || [];
-      setOrders(next);
+      setOrders((prev) =>
+        pending.current.size && prev
+          ? next.map((order) => (pending.current.has(order.id) ? prev.find((p) => p.id === order.id) || order : order))
+          : next
+      );
       setStats(payload.statistics || null);
-      setError("");
+      if (!keepError && !actionErrorShowing()) setError("");
 
       // Anything that became a paid ticket since the previous poll is worth a nod — staff are not
       // staring at this screen, they are making coffee.
@@ -565,18 +603,25 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
       if (seen.current) {
         const fresh = next.filter((order) => {
           if (!seen.current.has(order.id)) {
+            if (Date.now() - new Date(order.createdAt).getTime() > FRESH_ORDER_MS) return false;
             return counterOnlyRef.current || settled(order) || order.paymentMethod === "counter";
           }
           return !seen.current.get(order.id) && order.paymentStatus === "confirmed";
         });
         if (fresh.length) {
-          setArrived(fresh.map((order) => order.id));
+          // Added to any still highlighted; the same list back keeps the 30 s clear timer running.
+          setArrived((prev) => {
+            const merged = [...new Set([...prev, ...fresh.map((order) => order.id)])];
+            return merged.length === prev.length ? prev : merged;
+          });
           beep();
         }
       }
       seen.current = new Map(next.map((order) => [order.id, settled(order)]));
     } catch (err) {
-      setError(err.message);
+      if (mine === loadSeq.current && !actionErrorShowing()) setError(err.message);
+    } finally {
+      if (mine === loadSeq.current) loading.current = false;
     }
   }, [call, beep]);
 
@@ -585,9 +630,9 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
   // may slow a hidden tab's timer, so coming back to the screen also refreshes at once.
   useEffect(() => {
     load();
-    const timer = setInterval(load, BOARD_POLL_MS);
+    const timer = setInterval(() => load({ poll: true }), BOARD_POLL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") load();
+      if (document.visibilityState === "visible") load({ poll: true });
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -611,9 +656,16 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
     return () => clearTimeout(timer);
   }, [arrived]);
 
-  const openNow = (orders || []).filter(
-    (order) => order.status === "new" || order.status === "preparing" || order.status === "ready"
-  ).length;
+  useEffect(() => {
+    if (!undoOut) return undefined;
+    const timer = setTimeout(() => setUndoOut(null), 10000);
+    return () => clearTimeout(timer);
+  }, [undoOut]);
+
+  // The title counts what this view shows; the Unpaid tab carries its own count of open, unpaid tickets.
+  const inView = (order) => counterOnly || (view === "paid" ? settled(order) : !settled(order));
+  const openNow = (orders || []).filter((order) => isOpen(order) && inView(order)).length;
+  const waitingUnpaid = (orders || []).filter((order) => isOpen(order) && !settled(order)).length;
 
   // The tab title is the only part of this screen visible when the phone is in a pocket.
   useEffect(() => {
@@ -647,6 +699,7 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
   const setStatus = async (id, status, paymentStatus) => {
     setBusy(id);
     setLeaving(id);
+    pending.current.add(id);
     const shown = (orders || []).find((order) => order.id === id);
     const request = call(`/api/admin/orders/${id}`, {
       method: "PATCH",
@@ -657,19 +710,21 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
     setOrders((list) => list.map((order) => (order.id === id ? { ...order, status, ...paid } : order)));
     setLeaving("");
     setMoved(id);
-    setBusy("");
     try {
       await request;
-      await load();
+      clearError();
     } catch (err) {
-      setError(err.message);
-      await load();
+      showError(err.message);
     }
+    pending.current.delete(id);
+    setBusy("");
+    await load({ keepError: true });
   };
 
   // "Paneer just ran out": the same switch as Today's menu, off until the café's midnight, from the
   // ticket the owner is already reading. The reload shows the tag and any unpaid order to call about.
   const markOutOfStock = async (item) => {
+    if (!window.confirm(`Mark ${item.name} out of stock for everyone until midnight?`)) return;
     const menuItemId = item.menuItemId;
     setJustOut(menuItemId);
     setOrders((list) =>
@@ -680,22 +735,39 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
     );
     try {
       await call(`/api/admin/menu/${menuItemId}`, { method: "PATCH", body: JSON.stringify({ available: false, today: true }) });
+      clearError();
+      setUndoOut(item);
     } catch (err) {
-      setError(`${item.name} wasn't marked out of stock: ${err.message}`);
+      showError(`${item.name} wasn't marked out of stock: ${err.message}`);
     }
-    await load();
+    await load({ keepError: true });
+  };
+
+  const undoOutOfStock = async () => {
+    const item = undoOut;
+    setUndoOut(null);
+    try {
+      await call(`/api/admin/menu/${item.menuItemId}`, { method: "PATCH", body: JSON.stringify({ available: true }) });
+      clearError();
+    } catch (err) {
+      showError(`${item.name} is still out of stock: ${err.message}`);
+    }
+    await load({ keepError: true });
   };
 
   // The card shows the payment at once; the reload afterwards shows what the server kept (a refusal,
   // such as "already paid online", puts it back).
   const setPayment = async (id, paymentStatus) => {
+    pending.current.add(id);
     setOrders((list) => list.map((order) => (order.id === id ? { ...order, ...paidFields(paymentStatus) } : order)));
     try {
       await call(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ paymentStatus }) });
+      clearError();
     } catch (err) {
-      setError(err.message);
+      showError(err.message);
     }
-    await load();
+    pending.current.delete(id);
+    await load({ keepError: true });
   };
 
   // Asks the gateway whether this ticket's payment went through; marks it paid only if the gateway says so.
@@ -705,19 +777,27 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
       const result = await call(`/api/admin/orders/${id}/recheck`, { method: "POST", body: "{}" });
       if (result && result.paymentStatus !== "confirmed") {
         const states = result.states && result.states.length ? result.states.join(", ") : "no payment yet";
-        setError(`The payment gateway hasn't confirmed a payment for this order (${states}).`);
+        showError(`The payment gateway hasn't confirmed a payment for this order (${states}).`);
+      } else {
+        clearError();
       }
-      await load();
     } catch (err) {
-      setError(err.message);
+      showError(err.message);
+    }
+    try {
+      await load({ keepError: true });
     } finally {
       setBusy("");
     }
   };
 
-  const cancelOrder = async (id) => {
-    if (!window.confirm(`Cancel order #${id}? The guest will see it was cancelled by the café.`)) return;
-    await setStatus(id, "cancelled");
+  const cancelOrder = async (order) => {
+    const refund = refundCents(order);
+    const message =
+      `Cancel order ${orderLabel(order)}? The guest will see it was cancelled by the café.` +
+      (refund ? ` This order is already paid, so you'll need to refund ${money(refund)}.` : "");
+    if (!window.confirm(message)) return;
+    await setStatus(order.id, "cancelled");
   };
 
   const columns = [
@@ -855,11 +935,24 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
           onClick={() => setView("unpaid")}
         >
           Unpaid / failed
+          {waitingUnpaid > 0 && (
+            <span className="count" aria-label={`${waitingUnpaid} waiting`}>
+              {waitingUnpaid}
+            </span>
+          )}
         </button>
       </div>
       )}
 
       {error && <p className="alert" role="alert">{error}</p>}
+      {undoOut && (
+        <p className="undo-notice" role="status">
+          {undoOut.name} is out of stock until midnight.{" "}
+          <button type="button" className="link-btn" onClick={undoOutOfStock}>
+            Undo
+          </button>
+        </p>
+      )}
 
       <div className="board tab-fade" key={view}>
         {columns.map((column) => {
@@ -1027,7 +1120,7 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
                         type="button"
                         className="btn ghost small-btn danger"
                         disabled={busy === order.id}
-                        onClick={() => cancelOrder(order.id)}
+                        onClick={() => cancelOrder(order)}
                       >
                         Cancel
                       </button>
@@ -1073,6 +1166,9 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
                   {money(order.totalCents)}
                 </span>
                 <span className={`badge ${order.status}`}>{order.status}</span>
+                {order.status === "cancelled" && refundCents(order) > 0 && (
+                  <span className="refund-tag">Refund {money(refundCents(order))}</span>
+                )}
               </li>
             ))}
             {done.length === 0 && <li className="muted small">Nothing completed yet.</li>}
@@ -1383,6 +1479,9 @@ function SettingsTab({ call, onSaved }) {
                 </option>
               ))}
             </select>
+            {savedSettings && offset !== Number(savedSettings.tzOffsetMin) && (
+              <span className="muted small">This moves the start of the day for the board and Sales.</span>
+            )}
           </label>
         </div>
 
@@ -1590,6 +1689,8 @@ function MenuTab({ call, csrfToken }) {
   const savingRef = useRef(false);
   const [notice, setNotice] = useState("");
   const [editItem, setEditItem] = useState(null);
+  // The editor has its own fields, so opening it leaves a half-typed Add form as it was.
+  const [editForm, setEditForm] = useState(null);
   // The editor is rendered below the whole menu, so opening it must bring it on screen; otherwise Edit on
   // a long menu looks like it did nothing. Focus goes to the first field for keyboard users.
   const editFormRef = useRef(null);
@@ -1733,7 +1834,7 @@ function MenuTab({ call, csrfToken }) {
 
   const startEdit = (item) => {
     setEditItem(item);
-    setForm({
+    setEditForm({
       name: item.name,
       category: item.category,
       description: item.description,
@@ -1752,7 +1853,6 @@ function MenuTab({ call, csrfToken }) {
 
   const cancelEdit = () => {
     setEditItem(null);
-    resetForm(form.category);
     setNotice("");
     setAnnouncement("Edit cancelled. The menu is unchanged.");
   };
@@ -1763,6 +1863,7 @@ function MenuTab({ call, csrfToken }) {
     if (!editItem || savingRef.current) return;
     savingRef.current = true;
 
+    const form = editForm;
     const name = form.name.trim();
     if (!name) {
       savingRef.current = false;
@@ -1798,13 +1899,13 @@ function MenuTab({ call, csrfToken }) {
           description: form.description.trim(),
           emoji: form.emoji.trim() || "🍽️",
           priceCents,
-          available: form.available,
+          // Only when the owner changed it: resending "off" would end an "Out today" item's midnight return.
+          ...(form.available !== editItem.available ? { available: form.available } : {}),
           diet: form.diet || null,
           serveInstantly: form.serveInstantly,
         }),
       });
       setEditItem(null);
-      resetForm(form.category);
       await load();
       setNotice(`Saved ${name}. The customer menu and new orders now show the update.`);
       setAnnouncement(`Saved ${name}.`);
@@ -2011,16 +2112,16 @@ function MenuTab({ call, csrfToken }) {
               <span>Name</span>
               <input
                 required
-                value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                value={editForm.name}
+                onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
                 placeholder="Banana bread"
               />
             </label>
             <label className="field">
               <span>Category</span>
               <input
-                value={form.category}
-                onChange={(event) => setForm({ ...form, category: event.target.value })}
+                value={editForm.category}
+                onChange={(event) => setEditForm({ ...editForm, category: event.target.value })}
                 list="category-options"
                 placeholder="Something Sweet"
               />
@@ -2036,15 +2137,15 @@ function MenuTab({ call, csrfToken }) {
                 required
                 type="number"
                 min="0.5"
-                step="0.10"
-                value={form.price}
-                onChange={(event) => setForm({ ...form, price: event.target.value })}
+                step="any"
+                value={editForm.price}
+                onChange={(event) => setEditForm({ ...editForm, price: event.target.value })}
                 placeholder="120.00"
               />
             </label>
           <label className="field">
             <span>Food type</span>
-            <select value={form.diet} onChange={(event) => setForm({ ...form, diet: event.target.value })}>
+            <select value={editForm.diet} onChange={(event) => setEditForm({ ...editForm, diet: event.target.value })}>
               <option value="">Not stated</option>
               <option value="veg">Veg (green mark)</option>
               <option value="nonveg">Non-veg (red mark)</option>
@@ -2054,8 +2155,8 @@ function MenuTab({ call, csrfToken }) {
           <label className="field">
             <span>Icon</span>
             <input
-              value={form.emoji}
-              onChange={(event) => setForm({ ...form, emoji: event.target.value })}
+              value={editForm.emoji}
+              onChange={(event) => setEditForm({ ...editForm, emoji: event.target.value })}
               maxLength={8}
             />
           </label>
@@ -2063,8 +2164,8 @@ function MenuTab({ call, csrfToken }) {
         <label className="field">
           <span>Description</span>
           <input
-            value={form.description}
-            onChange={(event) => setForm({ ...form, description: event.target.value })}
+            value={editForm.description}
+            onChange={(event) => setEditForm({ ...editForm, description: event.target.value })}
             placeholder="Toasted, with whipped butter"
           />
         </label>
@@ -2073,10 +2174,10 @@ function MenuTab({ call, csrfToken }) {
           <span className="muted small">
             <input
               type="checkbox"
-              checked={form.available}
-              onChange={(event) => setForm({ ...form, available: event.target.checked })}
+              checked={editForm.available}
+              onChange={(event) => setEditForm({ ...editForm, available: event.target.checked })}
             />{" "}
-            {form.available ? "Available on the menu" : "Sold out"}
+            {editForm.available ? "Available on the menu" : "Sold out"}
           </span>
         </label>
         <label className="field">
@@ -2084,8 +2185,8 @@ function MenuTab({ call, csrfToken }) {
           <span className="muted small">
             <input
               type="checkbox"
-              checked={form.serveInstantly}
-              onChange={(event) => setForm({ ...form, serveInstantly: event.target.checked })}
+              checked={editForm.serveInstantly}
+              onChange={(event) => setEditForm({ ...editForm, serveInstantly: event.target.checked })}
             />{" "}
             Handed over straight away (no kitchen step). An order paid online with only these items is
             marked served at once.
@@ -2133,7 +2234,7 @@ function MenuTab({ call, csrfToken }) {
                 required
                 type="number"
                 min="0.5"
-                step="0.10"
+                step="any"
                 value={form.price}
                 onChange={(event) => setForm({ ...form, price: event.target.value })}
                 placeholder="120.00"
@@ -2241,14 +2342,15 @@ function CounterQrCard({ cafe }) {
         <button type="button" className="btn ghost small-btn" onClick={printSheet}>
           Print sheet
         </button>
-        <a
-          className="btn primary small-btn"
-          href={code || "#"}
-          download={`qr-counter-${cafeSlug() || "cafe"}.png`}
-          aria-disabled={code ? undefined : "true"}
-        >
-          Download PNG
-        </a>
+        {code ? (
+          <a className="btn primary small-btn" href={code} download={`qr-counter-${cafeSlug() || "cafe"}.png`}>
+            Download PNG
+          </a>
+        ) : (
+          <button type="button" className="btn primary small-btn" disabled>
+            Download PNG
+          </button>
+        )}
       </div>
 
       <article className="qr-card counter-qr-card" data-qr-url={url || undefined}>
@@ -2317,12 +2419,16 @@ function TablesTab({ call }) {
     };
   }, [tables, origin]);
 
+  const [adding, setAdding] = useState(false);
   const addTable = async () => {
+    setAdding(true);
     try {
       await call("/api/admin/tables", { method: "POST", body: JSON.stringify({}) });
       await load();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -2338,8 +2444,8 @@ function TablesTab({ call }) {
         <button type="button" className="btn ghost small-btn" onClick={() => window.print()}>
           Print sheet
         </button>
-        <button type="button" className="btn primary small-btn" onClick={addTable}>
-          Add a table
+        <button type="button" className="btn primary small-btn" onClick={addTable} disabled={adding}>
+          {adding ? "Adding…" : "Add a table"}
         </button>
       </div>
 
@@ -2393,6 +2499,9 @@ function SecurityTab({ call, onSignOut }) {
   const [regenPassword, setRegenPassword] = useState("");
   const [regenCode, setRegenCode] = useState("");
   const [copied, setCopied] = useState(false);
+  // Turning two-factor on or off ends every session, this one included: reloading would sign out and
+  // take the recovery codes off screen, so the owner signs in again when ready.
+  const [sessionEnded, setSessionEnded] = useState(false);
 
   // The plaintext set is never stored, so a refresh loses it for good. Warn before a tab close or
   // reload while the codes are still on screen, instead of letting the owner lose them silently.
@@ -2456,7 +2565,8 @@ function SecurityTab({ call, onSignOut }) {
       setPassword("");
       setCode("");
       setNotice("Two-factor sign-in is on. Store the recovery codes, then sign in again.");
-      await load();
+      setState((current) => ({ ...current, enabled: true, recoveryCodesRemaining: ((payload && payload.recoveryCodes) || []).length }));
+      setSessionEnded(true);
     });
 
   const disable = () =>
@@ -2468,7 +2578,8 @@ function SecurityTab({ call, onSignOut }) {
       setPassword("");
       setCode("");
       setNotice("Two-factor sign-in is off. Sign in again with your password.");
-      await load();
+      setState((current) => ({ ...current, enabled: false }));
+      setSessionEnded(true);
     });
 
   const regenerate = () =>
@@ -2520,6 +2631,11 @@ function SecurityTab({ call, onSignOut }) {
 
       {error && <p className="alert" role="alert">{error}</p>}
       {notice && <p className="muted small">{notice}</p>}
+      {sessionEnded && (
+        <button type="button" className="btn primary small-btn" onClick={onSignOut}>
+          Done, sign in again
+        </button>
+      )}
 
       {state.managed ? (
         <p className="muted small">
@@ -2825,25 +2941,35 @@ function SalesTab({ call }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  // Only the latest request may fill the screen: a slow answer for the previous day must not land
+  // over the one just asked for. `today` is the café's date from the first answer.
+  const loadSeq = useRef(0);
+  const today = useRef("");
 
   const load = useCallback(async () => {
+    const mine = ++loadSeq.current;
     setLoading(true);
     setError("");
     try {
       const query = new URLSearchParams({ period, ...(date ? { date } : {}) });
       const next = await call(`/api/admin/sales?${query}`);
+      if (mine !== loadSeq.current) return;
+      if (!date && period === "day") today.current = next.date;
       setReport(next);
     } catch (err) {
       // A signed-out session is handled by call(); anything else is temporary, so offer a retry.
-      setError(err.message || "We couldn't load your sales.");
+      if (mine === loadSeq.current) setError(err.message || "We couldn't load your sales.");
     } finally {
-      setLoading(false);
+      if (mine === loadSeq.current) setLoading(false);
     }
   }, [call, period, date]);
 
   useEffect(() => {
     load();
-  }, [load]);
+    if (period !== "day" || (date && date !== today.current)) return undefined;
+    const timer = setInterval(load, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [load, period, date]);
 
   const shown = date || (report && report.period === period ? report.date : "");
   const choosePeriod = (next) => {
@@ -2990,8 +3116,8 @@ function SalesTab({ call }) {
 
               <h2 className="sales-h2">Top sellers</h2>
               <ol className="sales-top">
-                {current.topItems.map((item) => (
-                  <li key={item.name}>
+                {current.topItems.map((item, index) => (
+                  <li key={`${item.name}:${index}`}>
                     <span>{item.name}</span>
                     <span className="muted small">× {item.qty}</span>
                     <strong>{money(item.revenueCents)}</strong>

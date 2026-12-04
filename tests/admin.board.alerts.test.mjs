@@ -64,8 +64,12 @@ function json(body, status = 200) {
 }
 
 // A stand-in for the Web Audio API whose starting state the test chooses.
+// The board keeps one AudioContext per page, so each test closes the previous test's context.
+let installedContexts = [];
 function installAudio(startState) {
+  for (const ctx of installedContexts) ctx.state = "closed";
   const contexts = [];
+  installedContexts = contexts;
   class FakeAudioContext {
     constructor() {
       this.state = startState;

@@ -189,9 +189,11 @@ function assertCounterCard(page, slug) {
   const section = card.closest("section");
   const controls = [...section.querySelectorAll("button, a")].map((el) => el.textContent.trim());
   assert.ok(controls.includes("Print sheet"), "a print button");
+  // Until the code is drawn, Download PNG is a disabled button rather than a link to nothing.
   const download = [...section.querySelectorAll("a[download]")];
-  assert.equal(download.length, 1, "one download link");
-  assert.match(download[0].getAttribute("download"), /\.png$/);
+  const waiting = [...section.querySelectorAll("button[disabled]")].filter((el) => el.textContent.trim() === "Download PNG");
+  assert.equal(download.length + waiting.length, 1, "one download control");
+  if (download.length) assert.match(download[0].getAttribute("download"), /\.png$/);
 }
 
 test("a counter café has a Counter QR code tab instead of Tables & QR", async () => {

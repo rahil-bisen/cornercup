@@ -966,14 +966,44 @@ export default {
     if (url.pathname === "/orders-bulk") {
       const cafeId = Number(body.cafeId);
       await env.DB.batch(
-        (body.rows || []).map((r) =>
+        (body.rows || []).flatMap((r) => [
           env.DB.prepare(
             "INSERT INTO orders (id, cafe_id, table_id, table_label, note, status, total_cents, payment_method, payment_status, paid_at, created_at, updated_at) " +
               "VALUES (?, ?, 0, 'Counter', '', ?, ?, ?, ?, ?, ?, ?)"
-          ).bind(String(r.id), cafeId, r.status, Number(r.totalCents || 10000), r.paymentStatus === "confirmed" ? "upi" : "counter", r.paymentStatus, r.paidAt || null, r.createdAt, r.createdAt)
-        )
+          ).bind(String(r.id), cafeId, r.status, Number(r.totalCents || 10000), r.paymentStatus === "confirmed" ? "upi" : "counter", r.paymentStatus, r.paidAt || null, r.createdAt, r.createdAt),
+          // `withItem`: one line, so the board has something to read per order.
+          ...(r.withItem
+            ? [env.DB.prepare("INSERT INTO order_items (order_id, name, price_cents, qty) VALUES (?, 'Harness Item', ?, 1)").bind(String(r.id), Number(r.totalCents || 10000))]
+            : []),
+        ])
       );
       return json({ ok: true });
+    }
+
+    // Test-only: one real board request with the café's owner cookie, recording how many rows each
+    // statement read, so a test can see what the board query touched.
+    if (url.pathname === "/board-rows") {
+      const log = [];
+      const wrap = (stmt, sql) => ({
+        _stmt: stmt,
+        bind: (...values) => wrap(stmt.bind(...values), sql),
+        all: async () => {
+          const result = await stmt.all();
+          log.push({ sql, rows: (result.results || []).length });
+          return result;
+        },
+        first: (...args) => stmt.first(...args),
+        run: () => stmt.run(),
+        raw: (...args) => stmt.raw(...args),
+      });
+      const DB = {
+        prepare: (sql) => wrap(env.DB.prepare(sql), sql),
+        batch: (list) => env.DB.batch(list.map((s) => s._stmt || s)),
+        exec: (sql) => env.DB.exec(sql),
+      };
+      const target = new URL(`/api/cafes/${body.slug}/admin/orders`, url.origin);
+      const response = await handleApi(new Request(target, { headers: { cookie: String(body.cookie || "") } }), { ...env, DB }, target, { waitUntil() {} });
+      return json({ status: response.status, body: await response.json(), statements: log });
     }
 
     if (url.pathname === "/order-count") {
