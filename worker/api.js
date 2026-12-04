@@ -17,6 +17,7 @@ import {
   orderFingerprint,
   releaseStatement,
   staffOrderUpdateStatement,
+  NEVER_PAID_SQL,
   takeoverStatement,
   tombstoneStatement,
 } from "./orders.js";
@@ -4479,6 +4480,39 @@ async function adminUpdateOrder(request, env, cafe, id) {
   if (body.paymentStatus !== undefined || body.status === "cancelled") await loyaltySync(env, cafe, id);
 
   return json({ ok: true });
+}
+
+// A ticket still new and unpaid this long after it was placed is abandoned.
+export const UNPAID_ORDER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// shortcut: at most this many per hourly run; a bigger backlog clears over the next runs.
+const EXPIRE_BATCH = 200;
+
+// Hourly cron: cancels abandoned tickets through the same guarded statement and loyalty sync as the
+// board's Cancel button, marked cancelled_reason 'auto_expired'. Only status 'new' with no money ever
+// taken; the guards ride the UPDATE, so a payment or a staff tap that lands meanwhile wins.
+export async function expireUnpaidOrders(env, now = new Date()) {
+  const cutoff = new Date(now.getTime() - UNPAID_ORDER_MAX_AGE_MS).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT id, cafe_id FROM orders WHERE status = 'new' AND created_at < ? AND ${NEVER_PAID_SQL} ORDER BY created_at LIMIT ?`
+  )
+    .bind(cutoff, EXPIRE_BATCH)
+    .all();
+  const cancelled = [];
+  for (const row of results || []) {
+    const result = await staffOrderUpdateStatement(env, {
+      cafeId: row.cafe_id,
+      orderId: row.id,
+      sets: ["status = ?", "cancelled_reason = ?", "updated_at = ?"],
+      params: ["cancelled", "auto_expired", now.toISOString()],
+      expectedStatus: "new",
+      guardNeverPaid: true,
+    }).run();
+    if (Number(result && result.meta && result.meta.changes) !== 1) continue;
+    cancelled.push(row.id);
+    await loyaltySync(env, { id: row.cafe_id }, row.id);
+  }
+  if (cancelled.length) console.log("Auto-cancelled abandoned unpaid orders", { count: cancelled.length, orderIds: cancelled });
+  return cancelled;
 }
 
 // Stamps never get in the way of a payment or a staff action: a failure is logged (no phone) and the

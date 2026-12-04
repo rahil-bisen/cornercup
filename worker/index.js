@@ -1,5 +1,5 @@
 import { ensureDb } from "./db.js";
-import { handleApi } from "./api.js";
+import { expireUnpaidOrders, handleApi } from "./api.js";
 import { winbackCron } from "./loyalty.js";
 import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
@@ -9,6 +9,8 @@ import site from "../site.json" with { type: "json" };
 // One public address: www.<site> answers with a permanent redirect to the same path on the bare host,
 // so guests, cookies and sessions all live on one origin.
 const SITE_URL = site.siteUrl.replace(/\/+$/, "");
+// Must match wrangler.jsonc "triggers".
+const HOURLY_CRON = "0 * * * *";
 const WWW_HOST = `www.${new URL(SITE_URL).hostname}`;
 
 export default {
@@ -68,10 +70,12 @@ export default {
     return withSecurityHeaders(notFoundResponse());
   },
 
-  // Daily at 06:00 IST (00:30 UTC): refresh each café's win-back list and its offer codes.
-  async scheduled(_event, env, ctx) {
+  // Hourly: cancel abandoned unpaid tickets. Daily at 06:00 IST (00:30 UTC): refresh each café's
+  // win-back list and its offer codes.
+  async scheduled(event, env, ctx) {
     if (!env.DB) return;
-    ctx.waitUntil(ensureDb(env).then(() => winbackCron(env)));
+    const job = event.cron === HOURLY_CRON ? expireUnpaidOrders : winbackCron;
+    ctx.waitUntil(ensureDb(env).then(() => job(env)));
   },
 };
 
