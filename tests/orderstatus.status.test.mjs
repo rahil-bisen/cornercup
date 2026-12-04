@@ -128,7 +128,7 @@ test("an order placed before daily numbers keeps its code as the big number", as
     assert.equal(page.eyebrow(), "Your order number");
     assert.equal(page.queue(), "Order #ABC123", "no daily number: the old code, shown large");
     assert.match(page.text(), /Table 1/);
-    assert.deepEqual(page.stepTitles(), ["Received", "Preparing", "Ready", "Served"]);
+    assert.deepEqual(page.stepTitles(), ["Received", "Preparing", "Ready"], "no Served step for the guest");
     assert.equal(page.current(), "Received", "the current step is marked for assistive tech");
   } finally {
     await page.unmount();
@@ -145,6 +145,12 @@ test("headings follow every intermediate status of a table order", async () => {
     const page = await mount({ ...TABLE_ORDER, status });
     try {
       assert.equal(page.heading(), expected, `status ${status} shows its own heading`);
+      assert.deepEqual(page.stepTitles(), ["Received", "Preparing", "Ready"]);
+      if (status !== "preparing") {
+        // Staff still tap Served on the board; the guest's timeline just stays on its last step.
+        assert.equal(page.current(), "Ready");
+        assert.match(page.text(), /Coming to your table now — enjoy!/);
+      }
     } finally {
       await page.unmount();
     }
