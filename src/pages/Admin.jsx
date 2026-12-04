@@ -26,7 +26,7 @@ const LATE_MINUTES = 20;
 // The board polls for new tickets while someone is looking at it. Ten seconds keeps a fresh order
 // visible quickly without turning every idle screen into a request every four seconds; both the
 // request budget and the API rate limiter are documented in RATE_LIMIT_CAPACITY_REPORT.md.
-const BOARD_POLL_MS = 10 * 1000;
+const BOARD_POLL_MS = 3 * 1000;
 
 export default function Admin() {
   // The board cannot read its HttpOnly cookie, so the server hands it a CSRF token that proves a

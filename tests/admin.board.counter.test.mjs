@@ -214,7 +214,7 @@ test("board wording: Served as the last step, honest payment labels and refresh 
     assert.ok(buttons.includes("Payment received"), "staff mark card, cash or UPI the same way");
     assert.ok(!buttons.includes("Cash received"));
     assert.match(page.text(), /Paid at counter/, "a counter-paid order no longer reads as still to pay");
-    assert.match(page.text(), /refreshes every 10s/);
+    assert.match(page.text(), /refreshes every 3s/);
   } finally {
     await page.unmount();
   }

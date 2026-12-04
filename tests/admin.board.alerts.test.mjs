@@ -151,7 +151,7 @@ async function mount({ stored } = {}) {
     container,
     flush,
     button,
-    pollTimer: () => [...intervals.entries()].find(([, v]) => v.ms === 10000),
+    pollTimer: () => [...intervals.entries()].find(([, v]) => v.ms === 3000),
     cleared,
     async click(el) {
       await act(async () => {
@@ -217,7 +217,7 @@ test("the board keeps checking for orders while the screen is hidden", async () 
   const page = await mount();
   try {
     const timer = page.pollTimer();
-    assert.ok(timer, "the board polls every 10 seconds");
+    assert.ok(timer, "the board polls every 3 seconds");
     setVisibility("hidden");
     await page.flush();
     assert.equal(page.cleared.has(timer[0]), false, "hiding the screen does not stop the poll");
