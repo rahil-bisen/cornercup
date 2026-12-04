@@ -1142,8 +1142,8 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plu
   const move = reduce ? INSTANT : SNAPPY;
   const animated = live && ready && !reduce;
   // A plain item's card count is its one line, so at the limit + is off. With options, + opens the
-  // sheet for a new variation, which has its own limit there.
-  const full = !customise && !canAdd(item, qty);
+  // sheet for a new variation, which has its own limit there. Sold out is not full.
+  const full = item.available && !customise && !canAdd(item, qty);
   return (
     <m.li
       className={`menu-item${item.available ? "" : " sold-out"}`}

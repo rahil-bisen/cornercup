@@ -412,7 +412,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 
       <div className="admin-body tab-fade" key={activeTab}>
         {activeTab === "orders" && (
-          <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} />
+          <OrdersTab call={call} cafe={cafe} counterOnly={Boolean(payments) && !gatewayEnabled({ payments })} counterService={counterService} />
         )}
         {activeTab === "today" && <TodayTab call={call} />}
         {activeTab === "sales" && <SalesTab call={call} />}
@@ -436,8 +436,15 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 const reducedMotion = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 const isOpen = (order) => ["new", "preparing", "ready"].includes(order.status);
 const settled = (order) => order.paymentStatus === "confirmed" || (order.paymentStatus === "counter" && Boolean(order.paidAt));
+// What the card shows the moment a payment is tapped, before the server answers.
+const paidFields = (paymentStatus) => {
+  const paidAt = new Date().toISOString();
+  if (paymentStatus === "counter") return { paymentStatus, paymentMethod: "counter", paidAt };
+  if (paymentStatus === "confirmed") return { paymentStatus, paidAt };
+  return { paymentStatus, paidAt: null };
+};
 
-function OrdersTab({ call, cafe, counterOnly = false }) {
+function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) {
   const [orders, setOrders] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState("");
@@ -636,16 +643,18 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
   // staff member moved the ticket first. Either way the board reloads to show the order as it is now.
   // The card fades out (180ms) while the request is already on its way, then shows in its new column
   // without waiting for the reply; a refusal reloads the board as it really is.
-  const setStatus = async (id, status) => {
+  // `paymentStatus` rides along for "Paid & handed over": one request, so the move and the payment land together.
+  const setStatus = async (id, status, paymentStatus) => {
     setBusy(id);
     setLeaving(id);
     const shown = (orders || []).find((order) => order.id === id);
     const request = call(`/api/admin/orders/${id}`, {
       method: "PATCH",
-      body: JSON.stringify(shown ? { status, expectedStatus: shown.status } : { status }),
+      body: JSON.stringify({ status, ...(shown ? { expectedStatus: shown.status } : {}), ...(paymentStatus ? { paymentStatus } : {}) }),
     });
     await new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : 180));
-    setOrders((list) => list.map((order) => (order.id === id ? { ...order, status } : order)));
+    const paid = paymentStatus ? paidFields(paymentStatus) : {};
+    setOrders((list) => list.map((order) => (order.id === id ? { ...order, status, ...paid } : order)));
     setLeaving("");
     setMoved(id);
     setBusy("");
@@ -677,16 +686,16 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
     await load();
   };
 
+  // The card shows the payment at once; the reload afterwards shows what the server kept (a refusal,
+  // such as "already paid online", puts it back).
   const setPayment = async (id, paymentStatus) => {
-    setBusy(id);
+    setOrders((list) => list.map((order) => (order.id === id ? { ...order, ...paidFields(paymentStatus) } : order)));
     try {
       await call(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ paymentStatus }) });
-      await load();
     } catch (err) {
       setError(err.message);
-    } finally {
-      setBusy("");
     }
+    await load();
   };
 
   // Asks the gateway whether this ticket's payment went through; marks it paid only if the gateway says so.
@@ -739,7 +748,9 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
       : orders.filter((order) => !settled(order));
   const visible = byPayment.filter(matches);
   const open = visible.filter((order) => columns.some((column) => column.key === order.status));
-  const done = visible.filter((order) => order.status === "served" || order.status === "cancelled");
+  // Served but not paid ("pay when you leave") stays in sight until the money is taken.
+  const owing = visible.filter((order) => order.status === "served" && !settled(order));
+  const done = visible.filter((order) => (order.status === "served" && settled(order)) || order.status === "cancelled");
 
   const ageOf = (order) => Math.max(0, Math.round((Date.now() - new Date(order.createdAt).getTime()) / 60000));
   const ageTone = (order, minutes) => {
@@ -783,7 +794,9 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
           <div className={`stat${stats.pendingCents ? " warn" : ""}`}>
             <span>Unpaid today</span>
             <strong>{money(stats.pendingCents)}</strong>
-            <em>{stats.openOrders} open now</em>
+            <em>
+              {stats.unpaidOrders} {stats.unpaidOrders === 1 ? "order" : "orders"} unpaid
+            </em>
           </div>
           <div className="stat">
             <span>Average bill</span>
@@ -862,6 +875,8 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
               )}
               {items.map((order) => {
                 const minutes = ageOf(order);
+                // A counter café hands over and takes the money in one tap; dine-in keeps "Served".
+                const payAndHand = counterService && column.key === "ready" && !settled(order) && order.paymentStatus !== "submitted";
                 return (
                   <article
                     key={order.id}
@@ -1004,9 +1019,9 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
                         type="button"
                         className="btn primary small-btn"
                         disabled={busy === order.id}
-                        onClick={() => setStatus(order.id, column.next)}
+                        onClick={() => (payAndHand ? setStatus(order.id, "served", "counter") : setStatus(order.id, column.next))}
                       >
-                        {column.action}
+                        {payAndHand ? `Paid ${money(order.totalCents - (order.paidCents || 0))} & handed over` : column.action}
                       </button>
                       <button
                         type="button"
@@ -1025,6 +1040,22 @@ function OrdersTab({ call, cafe, counterOnly = false }) {
           );
         })}
       </div>
+
+      {owing.length > 0 && (
+        <ul className="done-list owing-list" aria-label="Served, still owes">
+          {owing.map((order) => (
+            <li key={order.id}>
+              <span className="done-table">{hasDailyNumber(order) ? orderLabel(order) : order.tableLabel}</span>
+              <span className="muted small">
+                {hasDailyNumber(order) ? `${order.tableLabel} · ` : ""}Served · still owes {money(order.totalCents - (order.paidCents || 0))}
+              </span>
+              <button type="button" className="btn primary small-btn" onClick={() => setPayment(order.id, "counter")}>
+                Payment received
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="done-block">
         <button type="button" className="link-btn" onClick={() => setShowDone((value) => !value)}>

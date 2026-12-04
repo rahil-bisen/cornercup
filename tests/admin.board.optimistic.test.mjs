@@ -68,17 +68,18 @@ const deferred = () => {
 };
 
 // `patch` answers every PATCH; it may return a promise the test resolves later.
-async function mount({ orders = [], menu = [], patch }) {
+async function mount({ orders = [], menu = [], patch, mode = "tables" }) {
   globalThis.fetch = async (url, options = {}) => {
     const rest = (String(url).match(/\/api\/cafes\/[^/]+\/(.*)$/) || [])[1] || "";
     if (options.method === "PATCH") return patch(rest, JSON.parse(options.body));
-    if (rest === "config") return json({ currency: "INR", slug: "c", cafe: { name: "Cafe" }, service: { mode: "tables" }, payments: { provider: "none", gateway: null } });
+    if (rest === "config") return json({ currency: "INR", slug: "c", cafe: { name: "Cafe" }, service: { mode }, payments: { provider: "none", gateway: null } });
     if (rest === "admin/session") return json({ ok: true, expiresIn: 3600, csrfToken: "csrf" });
     if (rest === "admin/orders") return json({ orders: typeof orders === "function" ? orders() : orders, statistics: null });
     if (rest === "admin/menu") return json({ items: typeof menu === "function" ? menu() : menu });
     return json({});
   };
-  window.history.replaceState({}, "", "/c/c/owner");
+  // The board caches each café's config by slug, so a counter café gets its own.
+  window.history.replaceState({}, "", mode === "counter" ? "/c/counter-cafe/owner" : "/c/c/owner");
   window.localStorage.clear();
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
@@ -192,6 +193,50 @@ test("a status change slides the card out and into its next column before the PA
     assert.ok(col.classList.contains("preparing"), "already in Preparing while the PATCH is still open");
     assert.ok(card().classList.contains("is-moved"));
     status = "preparing";
+    held.resolve(json({ ok: true }));
+    await page.flush();
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("a counter café's unpaid Ready ticket is paid and handed over in one PATCH; dine-in keeps Served", async () => {
+  const sent = [];
+  const held = deferred();
+  const page = await mount({ mode: "counter", orders: [order("R1", { status: "ready" })], patch: (rest, body) => (sent.push(body), held.promise) });
+  try {
+    const button = [...page.container.querySelectorAll(".order-actions .btn.primary")][0];
+    assert.equal(button.textContent, "Paid ₹290.00 & handed over");
+    await page.click(button);
+    assert.deepEqual(sent, [{ status: "served", expectedStatus: "ready", paymentStatus: "counter" }], "one request carries both");
+    held.resolve(json({ ok: true }));
+    await page.flush();
+  } finally {
+    await page.unmount();
+  }
+  const dineIn = await mount({ orders: [order("R2", { status: "ready" })], patch: () => json({ ok: true }) });
+  try {
+    assert.equal([...dineIn.container.querySelectorAll(".order-actions .btn.primary")][0].textContent, "Served");
+  } finally {
+    await dineIn.unmount();
+  }
+});
+
+test("served but unpaid stays in sight, and Payment received clears it on the tap", async () => {
+  const sent = [];
+  const held = deferred();
+  const page = await mount({
+    mode: "counter",
+    orders: [order("S1", { status: "served" })],
+    patch: (rest, body) => (sent.push(body), held.promise),
+  });
+  try {
+    const owing = () => page.container.querySelector(".owing-list");
+    assert.match(owing().textContent, /Served · still owes ₹290\.00/);
+    assert.match(page.container.querySelector(".done-block").textContent, /completed \(0\)/, "not hidden under completed");
+    await page.click([...owing().querySelectorAll("button")].find((b) => b.textContent === "Payment received"));
+    assert.equal(owing(), null, "gone before the server answered");
+    assert.deepEqual(sent, [{ paymentStatus: "counter" }]);
     held.resolve(json({ ok: true }));
     await page.flush();
   } finally {

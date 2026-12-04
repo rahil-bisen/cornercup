@@ -6,6 +6,7 @@ import http from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signCashfreeWebhook } from "../worker/cashfree.js";
+import { createHash } from "node:crypto";
 import { HARNESS_OWNER_PASSWORD } from "./harness/credentials.mjs";
 
 const HARNESS = process.env.AUTH_HARNESS_URL || "http://127.0.0.1:8790";
@@ -450,5 +451,85 @@ test("two Pay taps at the same moment create one Cashfree order", { skip }, asyn
     for (const release of held.values()) release();
     await clean(ctx);
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// --- Load-test fixes: verify polling off the durable limit; the counter and UPI never both take money --
+
+async function ownerHeaders(slug) {
+  const res = await fetch(`${HARNESS}/api/cafes/${slug}/admin/login`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ password: HARNESS_OWNER_PASSWORD }),
+  });
+  assert.equal(res.status, 200);
+  const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+  const cookie = (list[0] || res.headers.get("set-cookie") || "").split(";")[0];
+  const session = await (await fetch(`${HARNESS}/api/cafes/${slug}/admin/session`, { headers: { cookie } })).json();
+  return { cookie, origin: HARNESS, "x-csrf-token": session.csrfToken };
+}
+
+const counterTap = async (ctx, payments) =>
+  probe({
+    method: "PATCH",
+    path: `/api/cafes/${ctx.cafe.slug}/admin/orders/${ctx.order.id}`,
+    headers: await ownerHeaders(ctx.cafe.slug),
+    body: { paymentStatus: "counter" },
+    gateway: { response: payments },
+  });
+
+test("UPI verify polling from one café Wi-Fi isn't refused by the durable per-IP write limit", { skip }, async () => {
+  const ip = `203.0.113.${Math.floor(Math.random() * 200) + 20}`;
+  const key = `api:${createHash("sha256").update(ip).digest("hex")}`;
+  const contexts = [await payable(), await payable(), await payable()];
+  try {
+    // The room's write budget is already spent: a new order from this address would be refused.
+    await post("/rate-limit/seed", { key, count: 600, expires: Date.now() + 60_000 });
+    for (const ctx of contexts) {
+      for (let i = 0; i < 5; i += 1) {
+        const polled = await probe({
+          path: `/api/cafes/${ctx.cafe.slug}/orders/${ctx.order.id}/payment/cashfree/verify`,
+          headers: { "x-order-token": ctx.trackToken, "x-forwarded-for": ip },
+          body: {},
+          gateway: { response: [] },
+        });
+        assert.equal(polled.status, 200, "verify is not 429'd");
+      }
+    }
+    assert.equal((await post("/rate-limit/row", { key })).row.count, 600, "and it wrote nothing to the durable counter");
+  } finally {
+    for (const ctx of contexts) await clean(ctx);
+  }
+});
+
+test("a counter tap after the UPI payment cleared answers 409 and the order stays paid online", { skip }, async () => {
+  const ctx = await payable();
+  try {
+    const tapped = await counterTap(ctx, [payment(ctx)]);
+    assert.equal(tapped.status, 409, JSON.stringify(tapped.body));
+    assert.equal(tapped.body.code, "payment_already_confirmed");
+    assert.match(tapped.body.error, /already paid online/);
+    const r = await row(ctx);
+    assert.equal(r.payment_status, "confirmed");
+    assert.equal(r.payment_method, "upi");
+  } finally {
+    await clean(ctx);
+  }
+});
+
+test("verify after staff took cash at the counter tells the guest not to pay again", { skip }, async () => {
+  const ctx = await payable();
+  try {
+    const tapped = await counterTap(ctx, []);
+    assert.equal(tapped.status, 200, JSON.stringify(tapped.body));
+    assert.equal((await row(ctx)).payment_method, "counter");
+    const polled = await verify(ctx, [payment(ctx)]);
+    assert.equal(polled.status, 200);
+    assert.equal(polled.body.reason, "paid-at-counter");
+    assert.equal(polled.body.paymentStatus, "counter");
+    assert.equal(polled.gateway.length, 1, "Cashfree was asked, not short-circuited");
+    assert.equal((await row(ctx)).payment_status, "counter", "the counter record is never rewritten");
+  } finally {
+    await clean(ctx);
   }
 });

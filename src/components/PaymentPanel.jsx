@@ -3,6 +3,7 @@ import { api } from "../lib/api.js";
 import { loadSiteConfig } from "../lib/config.js";
 import { loadRazorpay } from "../lib/razorpay.js";
 import { money } from "../lib/money.js";
+import { orderLabel } from "../lib/orderNumber.js";
 import { gatewayEnabled, gatewayProvider } from "../lib/payments.js";
 import { MotionButton } from "./MotionButton.jsx";
 import CashfreePay from "./CashfreePay.jsx";
@@ -199,7 +200,7 @@ export default function PaymentPanel({ order, onUpdated, trackToken }) {
       {error && <p className="alert" role="alert">{error}</p>}
 
       <p className="muted small center">
-        Order <span className="cq-copy">#{order.id}</span> is already with the kitchen — paying now just settles the bill.
+        Order <span className="cq-copy">{orderLabel(order)}</span> is already with the kitchen — paying now just settles the bill.
       </p>
     </section>
   );
