@@ -705,6 +705,7 @@ function OrdersTab({ call, cafe, counterOnly = false, counterService = false }) 
       method: "PATCH",
       body: JSON.stringify({ status, ...(shown ? { expectedStatus: shown.status } : {}), ...(paymentStatus ? { paymentStatus } : {}) }),
     });
+    request.catch(() => {}); // handled below; a refusal during the fade is not an unhandled rejection
     await new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : 180));
     const paid = paymentStatus ? paidFields(paymentStatus) : {};
     setOrders((list) => list.map((order) => (order.id === id ? { ...order, status, ...paid } : order)));
