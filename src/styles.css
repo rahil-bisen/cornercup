@@ -3810,6 +3810,24 @@ select,
   font-size: clamp(2rem, 7vw, 2.8rem);
   line-height: 1.1;
 }
+.sales-trend {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.sales-trend.up {
+  color: var(--sage);
+}
+.sales-trend.down {
+  color: var(--accent-dark);
+}
+.sales-busiest {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--cream-2);
+  font-weight: 600;
+}
 .stat.warn strong {
   color: var(--accent-dark);
 }
