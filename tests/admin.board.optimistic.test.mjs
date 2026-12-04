@@ -220,6 +220,73 @@ test("a status change slides the card out and into its next column before the PA
   }
 });
 
+// The flicker: a poll that left before the server saved the move answers after it, with the old status.
+test("a poll that answers late with the old status never puts the card back in its old column", async () => {
+  let status = "new";
+  const late = [];
+  const held = deferred();
+  const sent = [];
+  const page = await mount({
+    orders: () => [order("F1", { status })],
+    patch: (rest, body) => (sent.push(body), held.promise),
+    // While `late` is armed, a board read is answered later, with the status the server had when it was asked.
+    get: (rest) => {
+      if (rest !== "admin/orders" || !late.armed) return null;
+      late.armed = false;
+      const snapshot = [order("F1", { status })];
+      const reply = deferred();
+      late.push(() => reply.resolve(json({ orders: snapshot, statistics: null })));
+      return reply.promise;
+    },
+  });
+  const seen = [];
+  const card = () => page.container.querySelector(".order-card");
+  const columnNow = () => card().closest(".board-col").classList.contains("new") ? "new" : card().closest(".board-col").classList.contains("preparing") ? "preparing" : "other";
+  const observer = new window.MutationObserver(() => card() && seen.push(columnNow()));
+  try {
+    await page.click([...card().querySelectorAll("button")].find((b) => b.textContent === "Preparing"));
+    late.armed = true;
+    await showScreen(); // the 3 s poll fires during the fade, before the server has the change
+    assert.equal(late.length, 1, "that poll is still out");
+    await page.flush(220);
+    assert.equal(columnNow(), "preparing");
+    observer.observe(page.container, { subtree: true, childList: true, attributes: true });
+
+    const again = [...card().querySelectorAll("button")].find((b) => b.textContent === "Ready");
+    assert.ok(again.disabled, "no second PATCH while the first is open");
+    status = "preparing";
+    held.resolve(json({ ok: true }));
+    await page.flush();
+    late[0](); // the stale answer lands last
+    await page.flush();
+
+    assert.equal(columnNow(), "preparing");
+    assert.ok(!seen.includes("new"), `never back in New (saw ${seen.join(", ")})`);
+    assert.equal(sent.length, 1);
+  } finally {
+    observer.disconnect();
+    await page.unmount();
+  }
+});
+
+test("a move another tab already made is refused: the card lands where the server has it and the error shows", async () => {
+  let status = "new";
+  const page = await mount({
+    orders: () => [order("T1", { status })],
+    patch: () => json({ error: "Another staff member already moved this order." }, 409),
+  });
+  try {
+    status = "ready"; // moved on the other tablet; this one still shows New
+    await page.click([...page.container.querySelectorAll(".order-card button")].find((b) => b.textContent === "Preparing"));
+    await page.flush(220);
+    await page.flush();
+    assert.ok(page.container.querySelector(".order-card").closest(".board-col").classList.contains("ready"));
+    assert.match(page.container.querySelector(".alert").textContent, /already moved/);
+  } finally {
+    await page.unmount();
+  }
+});
+
 test("a counter café's unpaid Ready ticket is paid and handed over in one PATCH; dine-in keeps Served", async () => {
   const sent = [];
   const held = deferred();
