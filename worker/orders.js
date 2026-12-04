@@ -358,10 +358,15 @@ export function paymentStatusSets(paymentStatus, now) {
 // `expectedStatus`, when given, is the status this request saw. It rides in the WHERE clause too, so if
 // another staff member moved the ticket in between, nothing is written (zero rows) and the caller can
 // say so instead of silently overwriting their change.
-export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus }) {
+// No money ever taken on the ticket: not paid online, no "Payment received", nothing paid before an
+// addition. 'submitted' (the guest says they paid by UPI) is left out: staff still have to check it.
+export const NEVER_PAID_SQL = "payment_status IN ('unpaid', 'failed', 'counter') AND paid_at IS NULL AND paid_cents = 0";
+
+export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus, guardNeverPaid }) {
   const guard = guardPaid ? " AND payment_status != 'confirmed'" : "";
   const statusGuard = expectedStatus ? " AND status = ?" : "";
-  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}`).bind(
+  const neverPaidGuard = guardNeverPaid ? ` AND ${NEVER_PAID_SQL}` : "";
+  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}${neverPaidGuard}`).bind(
     ...params,
     orderId,
     cafeId,

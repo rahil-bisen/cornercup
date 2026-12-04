@@ -4,7 +4,7 @@
 
 import { ensureDb } from "../../worker/db.js";
 import { json, readJson } from "../../worker/http.js";
-import { handleApi, issueToken } from "../../worker/api.js";
+import { expireUnpaidOrders, handleApi, issueToken } from "../../worker/api.js";
 import { sha256Hex } from "../../worker/session.js";
 import {
   hashPassword,
@@ -949,6 +949,17 @@ export default {
         .bind(body.offUntil ?? null, Number(body.itemId), Number(body.cafeId))
         .run();
       return json({ ok: true });
+    }
+
+    // Test-only: place an order further in the past, and run the hourly abandoned-order cleanup now.
+    if (url.pathname === "/order-created-at") {
+      await env.DB.prepare("UPDATE orders SET created_at = ? WHERE id = ? AND cafe_id = ?")
+        .bind(String(body.createdAt), String(body.orderId), Number(body.cafeId))
+        .run();
+      return json({ ok: true });
+    }
+    if (url.pathname === "/expire-unpaid") {
+      return json({ cancelled: await expireUnpaidOrders(env) });
     }
 
     if (url.pathname === "/order-count") {
