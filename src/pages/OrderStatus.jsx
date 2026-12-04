@@ -17,28 +17,34 @@ import { PaidStamps } from "../components/Loyalty.jsx";
 // write. Hidden pages stop polling entirely.
 const ORDER_POLL_MS = 15 * 1000;
 
-// Pickup orders are collected, table orders are delivered, so the wording follows the order kind.
-// `instant`: everything in the order is handed over straight away and it was paid online, so it went
-// to served the moment the payment arrived; the guest just needs to come and get it.
+// Pickup orders end at Ready (a served pickup order shows as Ready too); table orders are delivered,
+// so they keep a Served step. `instant`: everything in the order is handed over straight away and it
+// was paid online, so it went to served the moment the payment arrived; the guest just needs to come
+// and get it.
 function stepsFor(pickup, instant = false) {
+  if (pickup) {
+    return [
+      { key: "new", title: "Received", detail: "The kitchen has your ticket." },
+      { key: "preparing", title: "Preparing", detail: "We'll call your pickup number when it's ready." },
+      {
+        key: "ready",
+        title: "Ready",
+        detail: instant ? "It's ready now — collect your order at the counter." : "It's at the counter — enjoy!",
+      },
+    ];
+  }
   return [
     { key: "new", title: "Received", detail: "The kitchen has your ticket." },
     {
       key: "preparing",
       title: "Preparing",
-      detail: pickup ? "We'll call your pickup number when it's ready." : "Your food and drinks are on the way.",
+      detail: "Your food and drinks are on the way.",
     },
-    { key: "ready", title: "Ready", detail: pickup ? "Collect it at the counter." : "Coming to your table now." },
+    { key: "ready", title: "Ready", detail: "Coming to your table now." },
     {
       key: "served",
-      title: pickup ? "Collected" : "Served",
-      detail: instant
-        ? pickup
-          ? "It's ready now — collect your order at the counter."
-          : "It's ready now — collect your order, or staff will bring it over."
-        : pickup
-          ? "Enjoy — see you again soon."
-          : "Enjoy your order.",
+      title: "Served",
+      detail: instant ? "It's ready now — collect your order, or staff will bring it over." : "Enjoy your order.",
     },
   ];
 }
@@ -50,22 +56,22 @@ function menuPath(order) {
 
 // The heading has to describe the ticket as it is now: "Order confirmed" is only true while the order is
 // still new, and a served or cancelled order that still claims to be confirmed is simply wrong. The
-// wording follows the collection style too — a pickup order is collected, a table order is served.
+// wording follows the collection style too — a pickup order ends at Ready, a table order is served.
 // The short status beside the cup.
 function badgeFor(status, pickup) {
   if (status === "new") return "Received";
   if (status === "preparing") return "Preparing";
   if (status === "ready") return "Ready";
-  if (status === "served") return pickup ? "Collected" : "Served";
+  if (status === "served") return pickup ? "Ready" : "Served";
   return "";
 }
 
 function headingFor(order, pickup) {
   if (order.status === "cancelled") return "Order cancelled";
   if (order.status === "preparing") return "Being prepared";
-  if (order.status === "ready") return pickup ? "Ready to collect" : "Your order is ready";
+  if (order.status === "ready") return pickup ? "Ready — enjoy!" : "Your order is ready";
   if (order.status === "served" && order.autoAdvanced) return "Collect your order";
-  if (order.status === "served") return pickup ? "Collected" : "Served";
+  if (order.status === "served") return pickup ? "Ready — enjoy!" : "Served";
   return "Thanks — your order is in!";
 }
 
@@ -256,7 +262,7 @@ export default function OrderStatus() {
   const heading = headingFor(order, pickup);
   const currentIndex = Math.max(
     0,
-    steps.findIndex((step) => step.key === order.status)
+    steps.findIndex((step) => step.key === (pickup && order.status === "served" ? "ready" : order.status))
   );
   const payment = paymentSummary(order);
   const needsPayment =

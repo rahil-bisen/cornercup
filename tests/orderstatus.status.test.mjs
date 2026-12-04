@@ -154,18 +154,24 @@ test("headings follow every intermediate status of a table order", async () => {
 test("a pickup order is told to collect, and its queue number is the headline", async () => {
   const ready = await mount({ ...PICKUP_ORDER, status: "ready" });
   try {
-    assert.equal(ready.heading(), "Ready to collect");
+    assert.equal(ready.heading(), "Ready — enjoy!");
+    assert.deepEqual(ready.stepTitles(), ["Received", "Preparing", "Ready"], "pickup has no Collected step");
+    assert.equal(ready.current(), "Ready");
     assert.equal(ready.eyebrow(), "Your order number");
     assert.equal(ready.queue(), "Order #12", "the daily number, not a table label");
   } finally {
     await ready.unmount();
   }
 
-  const collected = await mount({ ...PICKUP_ORDER, status: "served" });
+  // Staff may still tap Served on the board: the guest sees the same finished Ready step.
+  const served = await mount({ ...PICKUP_ORDER, status: "served" });
   try {
-    assert.equal(collected.heading(), "Collected");
+    assert.equal(served.heading(), "Ready — enjoy!");
+    assert.deepEqual(served.stepTitles(), ["Received", "Preparing", "Ready"]);
+    assert.equal(served.current(), "Ready", "the last step, not back at Received");
+    assert.doesNotMatch(served.text(), /Collected/);
   } finally {
-    await collected.unmount();
+    await served.unmount();
   }
 });
 
