@@ -43,6 +43,20 @@ export function salesRange(period, date, tzOffsetMin, nowMs = Date.now()) {
   return { period, date: value, from: `${value}-01-01`, to: `${value}-12-31` };
 }
 
+// One period earlier (step -1) or later (+1). The owner board's ← → buttons use this too.
+export function shiftSalesDate(period, value, step) {
+  if (period === "day") {
+    const d = new Date(`${value}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + step);
+    return d.toISOString().slice(0, 10);
+  }
+  if (period === "month") {
+    const [y, m] = value.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
+  }
+  return String(Number(value) + step);
+}
+
 // SQLite date modifier for the café's offset from UTC, e.g. "+330 minutes".
 const offsetModifier = (tzOffsetMin) => `${Number(tzOffsetMin) >= 0 ? "+" : ""}${Number(tzOffsetMin) || 0} minutes`;
 
@@ -56,6 +70,8 @@ function bucketSql(period) {
 export function salesStatements(env, cafeId, range, tzOffsetMin) {
   const where = [cafeId, range.from, range.to];
   const bucketBinds = range.period === "day" ? [offsetModifier(tzOffsetMin)] : [];
+  // The period before, for the trend. Before year 2000 there is none: it matches nothing.
+  const prev = salesRange(range.period, shiftSalesDate(range.period, range.date, -1), tzOffsetMin);
   return [
     env.DB.prepare(
       `SELECT
@@ -85,7 +101,23 @@ export function salesStatements(env, cafeId, range, tzOffsetMin) {
        WHERE ${IN_PERIOD} AND ${SALE} AND oi.options IS NOT NULL
        GROUP BY grp, opt ORDER BY qty DESC, grp ASC, opt ASC LIMIT 40`
     ).bind(...where),
+    env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN ${SALE} THEN o.total_cents END), 0) AS sales_cents FROM orders o WHERE ${IN_PERIOD}`).bind(
+      cafeId,
+      prev.error ? "" : prev.from,
+      prev.error ? "" : prev.to
+    ),
   ];
+}
+
+// The bucket with the most sales (the earliest on a tie), or null when nothing sold.
+function busiestBucket(series) {
+  const top = series.reduce((best, b) => (b.salesCents > (best ? best.salesCents : 0) ? b : best), null);
+  return top ? { ...top } : null;
+}
+
+// Whole-percent change from the period before; null when that period sold nothing.
+function trendPct(salesCents, previousCents) {
+  return previousCents > 0 ? Math.round(((salesCents - previousCents) / previousCents) * 100) : null;
 }
 
 // The top options with their share of their group: "Oat · Milk · 38%".
@@ -109,11 +141,17 @@ function bucketKeys(range) {
   return Array.from({ length: days }, (_, d) => d + 1);
 }
 
-export function salesReport(range, [summary, series, items, options = { results: [] }]) {
+export function salesReport(range, [summary, series, items, options = { results: [] }, previous = { results: [] }]) {
   const s = (summary.results || [])[0] || {};
   const salesCents = Number(s.sales_cents) || 0;
   const orders = Number(s.orders) || 0;
   const byBucket = new Map((series.results || []).map((r) => [Number(r.bucket), r]));
+  const buckets = bucketKeys(range).map((key) => ({
+    key,
+    salesCents: Number((byBucket.get(key) || {}).sales_cents) || 0,
+    orders: Number((byBucket.get(key) || {}).orders) || 0,
+  }));
+  const previousSalesCents = Number(((previous.results || [])[0] || {}).sales_cents) || 0;
   return {
     period: range.period,
     date: range.date,
@@ -126,11 +164,10 @@ export function salesReport(range, [summary, series, items, options = { results:
     counterCents: Number(s.counter_cents) || 0,
     unpaidCents: Number(s.unpaid_cents) || 0,
     unpaidOrders: Number(s.unpaid_orders) || 0,
-    series: bucketKeys(range).map((key) => ({
-      key,
-      salesCents: Number((byBucket.get(key) || {}).sales_cents) || 0,
-      orders: Number((byBucket.get(key) || {}).orders) || 0,
-    })),
+    series: buckets,
+    busiest: busiestBucket(buckets),
+    previousSalesCents,
+    trendPct: trendPct(salesCents, previousSalesCents),
     topItems: (items.results || []).map((r) => ({
       name: r.name,
       qty: Number(r.qty) || 0,

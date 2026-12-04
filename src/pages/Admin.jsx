@@ -17,6 +17,7 @@ import ReconnectNotice from "../components/ReconnectNotice.jsx";
 import { MotionButton } from "../components/MotionButton.jsx";
 import FlipNumber from "../components/motion/FlipNumber.jsx";
 import { LoyaltyTab, WinbackTab } from "./AdminLoyalty.jsx";
+import { shiftSalesDate } from "../../worker/sales.js";
 
 const OptionsPanel = lazy(() => import("./AdminOptions.jsx"));
 
@@ -2722,18 +2723,18 @@ function salesDateFor(from, to, value) {
   return to === "day" ? full : to === "month" ? full.slice(0, 7) : full.slice(0, 4);
 }
 
-// One period earlier (step -1) or later (+1).
-function shiftSalesDate(period, value, step) {
-  if (period === "day") {
-    const d = new Date(`${value}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + step);
-    return d.toISOString().slice(0, 10);
-  }
-  if (period === "month") {
-    const [y, m] = value.split("-").map(Number);
-    return new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
-  }
-  return String(Number(value) + step);
+// "5–6 PM", "11 AM–12 PM", "12–1 AM": the hour a day's busiest bucket covers.
+function hourRange(hour) {
+  const half = (h) => (h % 24 < 12 ? "AM" : "PM");
+  const twelve = (h) => h % 12 || 12;
+  const next = hour + 1;
+  return half(hour) === half(next) ? `${twelve(hour)}–${twelve(next)} ${half(hour)}` : `${twelve(hour)} ${half(hour)}–${twelve(next)} ${half(next)}`;
+}
+
+function busiestLabel(period, date, key) {
+  if (period === "day") return hourRange(key);
+  if (period === "month") return `${key} ${MONTH_NAMES[Number(date.slice(5, 7)) - 1]}`;
+  return MONTH_NAMES[key - 1];
 }
 
 function salesBucketLabel(period, key) {
@@ -2893,6 +2894,13 @@ function SalesTab({ call }) {
           <p className="sales-total">
             <span className="muted small">{salesTitle(period, current.date)}</span>
             <strong><CountUp value={current.salesCents} /></strong>
+            {current.trendPct === undefined ? null : (
+              <span className={`sales-trend${current.trendPct > 0 ? " up" : current.trendPct < 0 ? " down" : ""}`}>
+                {current.trendPct === null
+                  ? "no comparison"
+                  : `${current.trendPct > 0 ? "+" : ""}${current.trendPct}% vs previous ${period}`}
+              </span>
+            )}
           </p>
 
           <div className="stat-strip">
@@ -2929,6 +2937,12 @@ function SalesTab({ call }) {
           ) : (
             <>
               <h2 className="sales-h2">{period === "day" ? "By hour" : period === "month" ? "By day" : "By month"}</h2>
+              {current.busiest && (
+                <p className="sales-busiest">
+                  Busiest: {busiestLabel(period, current.date, current.busiest.key)} · {money(current.busiest.salesCents)} ·{" "}
+                  {current.busiest.orders} {current.busiest.orders === 1 ? "order" : "orders"}
+                </p>
+              )}
               <ol className={`sales-chart sales-chart-${period}`} aria-label="Sales by period">
                 {current.series.map((b) => (
                   <li key={b.key} title={`${salesBucketLabel(period, b.key)}: ${money(b.salesCents)}`}>

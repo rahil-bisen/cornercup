@@ -237,7 +237,7 @@ test("a busy year (40,000 orders) stays a handful of rows for the Worker", async
   const range = salesRange("year", "2026", IST);
   const results = await env(db).DB.batch(salesStatements(env(db), 1, range, IST));
   const rows = results.reduce((n, r) => n + r.results.length, 0);
-  assert.ok(rows <= 1 + 12 + 10, `the Worker receives ${rows} rows, not 40,000`);
+  assert.ok(rows <= 1 + 12 + 10 + 1, `the Worker receives ${rows} rows, not 40,000`);
 
   // The Worker's own share of the work: shaping those rows into the report.
   const started = performance.now();
@@ -254,4 +254,37 @@ test("a busy year (40,000 orders) stays a handful of rows for the Worker", async
   assert.ok(chunks.every((c) => c.results.length === 1), "one text value per month");
   const csv = salesCsv(chunks);
   assert.equal(csv.split("\r\n").length - 2, 40_000, "one line per order");
+});
+
+test("busiest bucket: the top hour of a day, day of a month, month of a year", async () => {
+  const db = freshDb();
+  // 17:30 IST = 12:00 UTC. Two orders in the 5 PM hour beat one bigger-than-each at 9 AM.
+  order(db, { date: "2026-12-02", at: "2026-12-02T03:30:00.000Z", total: 5000 }); // 09:00 IST
+  order(db, { date: "2026-12-02", at: "2026-12-02T12:00:00.000Z", total: 4000 }); // 17:30 IST
+  order(db, { date: "2026-12-02", at: "2026-12-02T12:20:00.000Z", total: 4400 }); // 17:50 IST
+  order(db, { date: "2026-12-14", at: "2026-12-14T06:00:00.000Z", total: 20000 });
+  order(db, { date: "2026-03-05", at: "2026-03-05T06:00:00.000Z", total: 50000 });
+
+  assert.deepEqual((await report(db, "day", "2026-12-02")).busiest, { key: 17, salesCents: 8400, orders: 2 });
+  assert.deepEqual((await report(db, "month", "2026-12")).busiest, { key: 14, salesCents: 20000, orders: 1 });
+  assert.deepEqual((await report(db, "year", "2026")).busiest, { key: 3, salesCents: 50000, orders: 1 });
+  assert.equal((await report(db, "day", "2026-12-03")).busiest, null, "nothing sold, no busiest");
+});
+
+test("trend compares with the period just before, and says nothing when that sold nothing", async () => {
+  const db = freshDb();
+  order(db, { date: "2026-12-01", at: "2026-12-01T06:00:00.000Z", total: 10000 });
+  order(db, { date: "2026-12-02", at: "2026-12-02T06:00:00.000Z", total: 11800 });
+  order(db, { date: "2026-11-15", at: "2026-11-15T06:00:00.000Z", total: 23000 });
+  order(db, { date: "2026-12-02", at: "2026-12-02T07:00:00.000Z", total: 5000, pay: "unpaid", status: "new" }); // not a sale
+
+  const day = await report(db, "day", "2026-12-02");
+  assert.equal(day.previousSalesCents, 10000);
+  assert.equal(day.trendPct, 18, "11,800 vs 10,000");
+  const month = await report(db, "month", "2026-12");
+  assert.equal(month.previousSalesCents, 23000);
+  assert.equal(month.trendPct, -5, "21,800 vs 23,000 is -5.2%");
+  assert.equal((await report(db, "day", "2026-12-01")).trendPct, null, "30 Nov sold nothing");
+  assert.equal((await report(db, "year", "2026")).trendPct, null, "2025 sold nothing");
+  assert.equal((await report(db, "year", "2000")).trendPct, null, "no year before 2000 to compare");
 });

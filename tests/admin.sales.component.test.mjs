@@ -186,6 +186,33 @@ test("the Sales tab shows the total, the cards, the chart's text values, top sel
   }
 });
 
+test("the busiest line sits above the chart and the trend sits by the total", async () => {
+  const page = await mount((rest) => {
+    const q = new URLSearchParams(rest.split("?")[1]);
+    const period = q.get("period");
+    const extra =
+      period === "day"
+        ? { busiest: { key: 17, salesCents: 84000, orders: 12 }, trendPct: 18 }
+        : period === "month"
+          ? { busiest: { key: 14, salesCents: 20000, orders: 1 }, trendPct: -5 }
+          : { busiest: { key: 3, salesCents: 50000, orders: 2 }, trendPct: null };
+    return json(salesReport(period, q.get("date") || "2026-12-02", extra));
+  });
+  try {
+    assert.match(page.text(), /Busiest: 5–6 PM · ₹840\.00 · 12 orders/);
+    assert.equal(page.container.querySelector(".sales-busiest").nextElementSibling.className.includes("sales-chart"), true);
+    assert.match(page.container.querySelector(".sales-total").textContent, /\+18% vs previous day/);
+    await page.click(page.button("Month"));
+    assert.match(page.text(), /Busiest: 14 Dec · ₹200\.00 · 1 order(?!s)/);
+    assert.match(page.text(), /-5% vs previous month/);
+    await page.click(page.button("Year"));
+    assert.match(page.text(), /Busiest: Mar · ₹500\.00 · 2 orders/);
+    assert.match(page.text(), /no comparison/, "the year before sold nothing");
+  } finally {
+    await page.unmount();
+  }
+});
+
 test("a period with no sales says so", async () => {
   const page = await mount(() => json(salesReport("day", "2026-12-02", { salesCents: 0, orders: 0, averageCents: 0, onlineCents: 0, counterCents: 0, topItems: [] })));
   try {
