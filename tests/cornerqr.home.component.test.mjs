@@ -79,7 +79,10 @@ test("the CornerQR homepage renders, looks nothing up and links to the demo menu
     assert.equal(document.title, "CornerQR – QR Code Menu & Ordering for Cafés in India | UPI Payments");
     assert.deepEqual(calls, [], "no request: the homepage needs no café or API");
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    assert.ok(hrefs.includes("/c/counter-cafe/menu"), "the demo menu link is there");
+    const demo = [...container.querySelectorAll("a")].filter((a) => a.textContent.includes("Try the demo menu"));
+    assert.equal(demo.length, 2, "both demo buttons are there");
+    assert.ok(demo.every((a) => a.getAttribute("href") === "#try"), "they scroll to Try it yourself");
+    assert.ok(container.querySelector("section#try"), "the section they scroll to");
     assert.ok(!hrefs.some((h) => /operator/.test(h || "")), "no public link to the operator console");
     for (const link of ["/about", "/contact", "/terms", "/privacy", "/refund-policy"]) {
       assert.ok(hrefs.includes(link), `the footer links to ${link}`);

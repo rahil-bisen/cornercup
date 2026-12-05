@@ -101,7 +101,7 @@ export function Cta({ title, text, lang }) {
       <p>{text || (hi ? "हम आपका मेन्यू सेट कर देंगे और एक दिन में स्कैन करने लायक डेमो तैयार कर देंगे।" : "We set up your menu and send you a demo to scan within a day. No card needed for the pilot.")}</p>
       <div className="seo-cta-row">
         <a className="cq-btn cq-btn-accent" href={`https://wa.me/${COMPANY.whatsapp}`} rel="noopener noreferrer" target="_blank">{hi ? "WhatsApp पर संदेश भेजें" : "Start the free pilot on WhatsApp"}</a>
-        <a className="cq-btn cq-btn-light seo-btn-line" href="/c/counter-cafe/menu">{hi ? "डेमो मेन्यू आज़माएँ" : "Try the demo menu"}</a>
+        <a className="cq-btn cq-btn-light seo-btn-line" href="/#try">{hi ? "डेमो मेन्यू आज़माएँ" : "Try the demo menu"}</a>
       </div>
     </aside>
   );

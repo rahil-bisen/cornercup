@@ -103,6 +103,15 @@ test("every image has alt text and a size, so nothing shifts as it loads", () =>
   }
 });
 
+test("the demo menu button on every page goes to the homepage's Try it yourself section", () => {
+  const withCta = pages.filter((p) => p.markup.includes('class="seo-cta"'));
+  assert.ok(withCta.length > 0);
+  for (const p of withCta) {
+    assert.match(p.markup, /href="\/#try"/, p.path);
+    assert.ok(!p.markup.includes("/c/counter-cafe/menu"), `${p.path} still links to the demo café`);
+  }
+});
+
 test("the generator reads prices however owners type them", () => {
   const menu = parseMenu("Chai Corner", "Hot drinks:\nMasala Chai 30\nFilter Coffee - ₹50\n\nSnacks\nSamosa (2 pcs) Rs. 40/-\nVeg Sandwich: 90.00\nCold Coffee INR 120.50");
   assert.equal(menu.name, "Chai Corner");

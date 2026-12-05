@@ -32,7 +32,7 @@ export const HOME_DESCRIPTION =
   "QR code menu and digital menu for cafés & restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. Free pilot.";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
-const DEMO_MENU_PATH = "/c/counter-cafe/menu"; // the live demo café guests can try
+const DEMO_MENU_PATH = "#try"; // the "Try it yourself" section on this page
 const WHATSAPP_NUMBER = COMPANY.whatsapp;
 const MONTHLY_PRICE = COMPANY.price;
 const TEAM_STORY = ""; // one or two sentences; empty shows a short generic line
