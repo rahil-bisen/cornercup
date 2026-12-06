@@ -5,7 +5,7 @@ import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../l
 import CafeNotFound from "../components/CafeNotFound.jsx";
 import { isCurrentScope, menuScope } from "../lib/menuScope.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
-import { filterMenu, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
+import { filterMenu, nonVegFilterUseful, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
 import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
@@ -143,6 +143,9 @@ export default function Menu() {
   // "Veg only" is offered only when the menu marks diets and has something that is not veg.
   const [vegOnly, setVegOnly] = useState(false);
   const showVegFilter = Boolean(data && vegFilterUseful(data.categories));
+  // "Non-veg only" is its mirror; the two switch each other off, since both on would show nothing.
+  const [nonVegOnly, setNonVegOnly] = useState(false);
+  const showNonVegFilter = Boolean(data && nonVegFilterUseful(data.categories));
   // Search appears once the menu is long enough to need it (more than 15 items).
   const [query, setQuery] = useState("");
   // The list filters 120 ms after the last keystroke, so typing never re-lays out the menu per letter.
@@ -159,14 +162,18 @@ export default function Menu() {
   const showSearch = Boolean(data && searchUseful(data.categories));
   const activeQuery = showSearch ? searchTerm : "";
   const visibleCategories = useMemo(
-    () => (data ? filterMenu(data.categories, { vegOnly: showVegFilter && vegOnly, query: activeQuery }) : []),
-    [data, vegOnly, showVegFilter, activeQuery]
+    () =>
+      data
+        ? filterMenu(data.categories, { vegOnly: showVegFilter && vegOnly, nonVegOnly: showNonVegFilter && nonVegOnly, query: activeQuery })
+        : [],
+    [data, vegOnly, showVegFilter, nonVegOnly, showNonVegFilter, activeQuery]
   );
   const visibleCount = visibleCategories.reduce((count, category) => count + category.items.length, 0);
-  const filtering = Boolean(activeQuery.trim()) || (showVegFilter && vegOnly);
+  const filtering = Boolean(activeQuery.trim()) || (showVegFilter && vegOnly) || (showNonVegFilter && nonVegOnly);
   const clearFilters = () => {
     setQuery("");
     setVegOnly(false);
+    setNonVegOnly(false);
   };
 
   // A table in the URL is the guest's explicit choice, so it beats anything remembered, and it is
@@ -910,7 +917,7 @@ export default function Menu() {
             <span className="category-nav-fade" aria-hidden="true" />
           </div>
 
-          {(showSearch || showVegFilter) && (
+          {(showSearch || showVegFilter || showNonVegFilter) && (
             <div className="menu-tools">
               {showSearch && (
                 <div className="menu-search">
@@ -937,12 +944,36 @@ export default function Menu() {
               )}
               {showVegFilter && (
                 <label className={`veg-toggle${vegOnly ? " on" : ""}`}>
-                  <input type="checkbox" checked={vegOnly} onChange={(event) => setVegOnly(event.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={vegOnly}
+                    onChange={(event) => {
+                      setVegOnly(event.target.checked);
+                      if (event.target.checked) setNonVegOnly(false);
+                    }}
+                  />
                   <span className="veg-switch" aria-hidden="true">
                     <span className="veg-knob" />
                   </span>
                   <DietMark diet="veg" />
                   <span>Veg only</span>
+                </label>
+              )}
+              {showNonVegFilter && (
+                <label className={`veg-toggle nonveg${nonVegOnly ? " on" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={nonVegOnly}
+                    onChange={(event) => {
+                      setNonVegOnly(event.target.checked);
+                      if (event.target.checked) setVegOnly(false);
+                    }}
+                  />
+                  <span className="veg-switch" aria-hidden="true">
+                    <span className="veg-knob" />
+                  </span>
+                  <DietMark diet="nonveg" />
+                  <span>Non-veg only</span>
                 </label>
               )}
             </div>
