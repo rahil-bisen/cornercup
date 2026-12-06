@@ -174,3 +174,29 @@ test("F5: parallel operator guesses are capped per address, and a global cap sto
     await post("/rate-limit/seed", { key: `login:operator:${sha(ip)}`, count: 0 });
   }
 });
+
+// Risk 2: the operator console's optional second factor.
+test("operator 2FA: with OPERATOR_TOTP_SECRET set, sign-in needs a fresh code, used once", { skip }, async () => {
+  const { base32Decode, base32Encode, generateSecret, totp } = await import("../worker/totp.js");
+  const secretText = base32Encode(generateSecret());
+  const env = { OPERATOR_TOTP_SECRET: secretText };
+  const login = (body) =>
+    post("/razorpay-probe", { env, method: "POST", path: "/api/operator/login", headers: { "cf-connecting-ip": randomIp() }, body, gateway: { response: {} } });
+  try {
+    const session = await post("/razorpay-probe", { env, method: "GET", path: "/api/operator/session", headers: {}, gateway: { response: {} } });
+    assert.equal(session.status, 401);
+    assert.equal(session.body.totpRequired, true);
+
+    assert.equal((await login({ password: "operator-test-password" })).status, 401, "password alone is not enough");
+    assert.equal((await login({ password: "operator-test-password", code: "000000" })).status, 401);
+    // Use the previous step's code, so the current step is still free for the replay check below.
+    const { code } = await totp(base32Decode(secretText), { now: Date.now() - 30_000 });
+    assert.equal((await login({ password: "wrong-password-here", code })).status, 401, "a right code can't rescue a wrong password");
+    const ok = await login({ password: "operator-test-password", code });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal((await login({ password: "operator-test-password", code })).status, 401, "the same code can't be used twice");
+  } finally {
+    await post("/rate-limit/seed", { key: "operatortotp:last", count: 0 });
+    await post("/rate-limit/seed", { key: "operatorlogin:all", count: 0 });
+  }
+});

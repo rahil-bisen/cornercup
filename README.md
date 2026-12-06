@@ -148,6 +148,9 @@ them on the board as before.
 The passwords and the token-signing secret are Worker configuration:
 
 - `OPERATOR_PASSWORD` — unlocks `/operator`. No default: unset means the console is closed.
+- `OPERATOR_TOTP_SECRET` — optional. When set, `/operator` also asks for an authenticator code. Create one
+  with `node scripts/operator-totp.mjs`, add the setup key to your authenticator app, then store it with
+  `npx wrangler secret put OPERATOR_TOTP_SECRET`.
 - `OWNER_PASSWORD` — used once, at startup, to seed the **first café's own password hash** only when
   `CAFE_NAME` is explicitly configured. Production's recommended `/operator` setup does not need it because
   the owner password is set during café creation. It must meet the same 12-character minimum as any other owner password;
@@ -333,6 +336,7 @@ the café list itself is operator-only.
 | `RAZORPAY_WEBHOOK_SECRET` | Verifies `/api/razorpay/webhook`. Without it the endpoint returns 503. |
 | `ADMIN_SECRET` | Required signing secret for staff and operator authentication. |
 | `OPERATOR_PASSWORD` | Unlocks `/operator`, where cafés are created. No default: unset closes the console. |
+| `OPERATOR_TOTP_SECRET` | Optional base32 authenticator secret: when set, `/operator` also needs a 6-digit code. |
 | `OWNER_PASSWORD` | Seeds the first café's own password hash only when `CAFE_NAME` is explicitly configured, and only while that café has no hash. It must be 12–100 characters. Production's operator-created café sets its own hashed password and does not need this secret. `ADMIN_PIN` is not read. |
 | `MFA_ENC_KEY` | Encrypts owner TOTP secrets at rest; required to enable two-factor enrollment. |
 | `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_REDIRECT_URI`, `WORKOS_ISSUER`, `WORKOS_STATE_ENCRYPTION_KEY` | Required only when enabling WorkOS-managed owner authentication. Treat the API key and state encryption key as secrets. |
