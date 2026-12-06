@@ -9,6 +9,8 @@ import { MotionButton } from "../components/MotionButton.jsx";
 // never trusts the café slug in the address bar: the server checks the operator session itself.
 export default function Operator() {
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [totpRequired, setTotpRequired] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [csrfToken, setCsrfToken] = useState("");
@@ -25,13 +27,27 @@ export default function Operator() {
     setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "")
   );
 
+  // The signed-out answer says whether this console also asks for an authenticator code.
+  useEffect(() => {
+    if (session !== "out") return undefined;
+    let live = true;
+    fetch("/api/operator/session", { credentials: "same-origin" })
+      .then((res) => res.json())
+      .then((body) => live && setTotpRequired(Boolean(body && body.totpRequired)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [session]);
+
   const signIn = async (event) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const payload = await api("/api/operator/login", { method: "POST", body: JSON.stringify({ password }) });
+      const payload = await api("/api/operator/login", { method: "POST", body: JSON.stringify(totpRequired ? { password, code } : { password }) });
       setPassword("");
+      setCode("");
       setCsrfToken(payload && payload.csrfToken ? payload.csrfToken : "");
       setSession("in");
     } catch (err) {
@@ -94,8 +110,21 @@ export default function Operator() {
               autoFocus
             />
           </label>
+          {totpRequired && (
+            <label className="field">
+              <span>Authenticator code</span>
+              <input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                placeholder="6 digits"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+            </label>
+          )}
           {error && <p className="alert" role="alert">{error}</p>}
-          <button type="submit" className="btn primary" disabled={busy || password.length === 0}>
+          <button type="submit" className="btn primary" disabled={busy || password.length === 0 || (totpRequired && code.trim().length < 6)}>
             {busy ? "Checking…" : "Sign in"}
           </button>
           {/* There is no public café list — "/" opens the primary café's customer menu — so this

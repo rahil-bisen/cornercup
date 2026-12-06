@@ -88,6 +88,7 @@ import { authModeTransition, authModeTransitionStatements, isAuthModeTransitionC
 import { ownerStart, ownerClaimStart, ownerCallback, ownerLogout } from "./owner.js";
 import {
   RECOVERY_CODE_COUNT,
+  base32Decode,
   base32Encode,
   decryptSecret,
   encryptSecret,
@@ -649,7 +650,8 @@ async function operatorApi(request, env, path) {
   if (path[0] === "session" && method === "GET") {
     if (!authConfigured(env)) return authUnavailable("The operator console");
     const token = readCookie(request, OPERATOR_COOKIE);
-    if (!(await checkOperator(env, token))) return json({ error: "Not signed in." }, 401);
+    // The sign-in form asks for an authenticator code only when the console has one.
+    if (!(await checkOperator(env, token))) return json({ error: "Not signed in.", ...(env.OPERATOR_TOTP_SECRET ? { totpRequired: true } : {}) }, 401);
     // The console picks its CSRF token up here and on login. Only the token hash is stored, so a
     // database read cannot be replayed as a mutating request.
     const claims = await tokenClaims(env, token);
@@ -741,6 +743,44 @@ async function operatorApi(request, env, path) {
   return json({ error: "Not found" }, 404);
 }
 
+// The operator's authenticator code, when OPERATOR_TOTP_SECRET (base32, as an authenticator app shows
+// it) is set. Each code works once: the last spent time step is kept in a rate_limits row, and only a
+// later step can replace it. Returns { ok }, or { unavailable } when the secret is unusable or D1 fails.
+const OPERATOR_TOTP_KEY = "operatortotp:last";
+
+async function operatorSecondFactor(env, rawCode) {
+  if (!env.OPERATOR_TOTP_SECRET) return { ok: true };
+  let secret;
+  try {
+    secret = base32Decode(String(env.OPERATOR_TOTP_SECRET).replace(/\s+/g, ""));
+  } catch {
+    secret = null;
+  }
+  if (!secret || secret.length < 16) {
+    console.error("OPERATOR_TOTP_SECRET is not a usable base32 secret");
+    return { unavailable: true };
+  }
+  try {
+    const last = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ?").bind(OPERATOR_TOTP_KEY).first();
+    const checked = await verifyTotp(secret, rawCode, { lastStep: last ? Number(last.count) : null });
+    if (!checked.ok) return { ok: false };
+    const now = Date.now();
+    // Kept a day; after that no code from before it is inside the ±1 step window anyway.
+    const spent = await env.DB.prepare(
+      "INSERT INTO rate_limits (key, count, window_start, expires, updated_at) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET count = excluded.count, expires = excluded.expires, updated_at = excluded.updated_at " +
+        "WHERE rate_limits.count < excluded.count RETURNING count"
+    )
+      .bind(OPERATOR_TOTP_KEY, checked.step, now, now + 24 * 60 * 60 * 1000, now)
+      .first();
+    return { ok: Boolean(spent) };
+  } catch (err) {
+    console.error("Operator second factor check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
+    return { unavailable: true };
+  }
+}
+
 async function operatorLogin(request, env) {
   // Same secret signs operator sessions, so the console stays closed without it.
   if (!env.ADMIN_SECRET) {
@@ -774,7 +814,13 @@ async function operatorLogin(request, env) {
   const body = await readJson(request, BODY_LIMITS.operatorLogin);
   const attempt = String((body && (body.password || body.pin)) || "").trim();
 
-  if (!attempt || !constantTimeEqual(attempt, expected)) {
+  // A second factor when OPERATOR_TOTP_SECRET is set. Checked with the password and answered the same
+  // way, so a guess never learns which of the two was wrong.
+  const passwordOk = Boolean(attempt) && constantTimeEqual(attempt, expected);
+  const factor = passwordOk ? await operatorSecondFactor(env, body && body.code) : { ok: true };
+  if (factor.unavailable) return json({ error: "The operator console isn't available right now. Please try again." }, 503);
+
+  if (!passwordOk || !factor.ok) {
     try {
       await touchRateLimit(env, OPERATOR_FAILURES_KEY, OPERATOR_FAILURES_MAX, OPERATOR_FAILURES_WINDOW_MS, OPERATOR_FAILURES_MAX);
     } catch (err) {
@@ -782,7 +828,9 @@ async function operatorLogin(request, env) {
       captureException(err);
       return json({ error: "The operator console isn't available right now. Please try again." }, 503);
     }
-    return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
+    return env.OPERATOR_TOTP_SECRET
+      ? json({ error: "Incorrect password or code. Please try again.", code: "wrong_password" }, 401)
+      : json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
   }
 
   try {

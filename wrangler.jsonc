@@ -84,6 +84,7 @@
         "required": [
           "ADMIN_SECRET",
           "OPERATOR_PASSWORD",
+          "OPERATOR_TOTP_SECRET",
           "OWNER_PASSWORD",
           "MFA_ENC_KEY",
           "MFA_ENC_KEY_PREVIOUS",
