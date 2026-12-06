@@ -111,7 +111,9 @@
           "SERVICE_MODE",
           "SEED_DEMO_DATA",
           "API_READ_MAX",
-          "RATE_LIMIT_CLEANUP_PROBABILITY"
+          "RATE_LIMIT_CLEANUP_PROBABILITY",
+          "SENTRY_DSN",
+          "SENTRY_RELEASE"
         ]
       }
     }

@@ -21,6 +21,7 @@ import {
   takeoverStatement,
   tombstoneStatement,
 } from "./orders.js";
+import { captureException } from "@sentry/cloudflare";
 import { OrderIdUnavailableError, freshOrderId, isOrderIdCollision } from "./orderids.js";
 import {
   buildWinbackList,
@@ -531,6 +532,12 @@ async function handleCafeApi(request, env, url, ctx, cafe, path) {
       });
     }
 
+    // A one-off check that Worker errors reach Sentry: a signed-in owner opens this address once. The
+    // error is caught in worker/index.js, reported, and answered with the usual 500.
+    if (path[1] === "sentry-test" && path.length === 2 && method === "GET") {
+      throw new Error("Sentry test (Worker): an owner checked that error reports arrive");
+    }
+
     // Second factor: status, enrollment, confirmation and removal. Every mutation below re-proves the
     // current password and bumps the credential version, so no session outlives a factor change.
     if (path[1] === "mfa") {
@@ -754,6 +761,7 @@ async function operatorLogin(request, env) {
     current = await readRateLimit(env, lockoutKey);
   } catch (err) {
     console.error("Operator login lockout check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "The operator console isn't available right now. Please try again." }, 503);
   }
   if (current.count >= LOGIN_MAX_FAILURES && current.expires > Date.now()) {
@@ -768,6 +776,7 @@ async function operatorLogin(request, env) {
       await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
     } catch (err) {
       console.error("Operator login lockout update failed", { error: err && err.message ? err.message : String(err) });
+      captureException(err);
       return json({ error: "The operator console isn't available right now. Please try again." }, 503);
     }
     return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
@@ -777,6 +786,7 @@ async function operatorLogin(request, env) {
     await env.DB.prepare("DELETE FROM rate_limits WHERE key = ?").bind(lockoutKey).run();
   } catch (err) {
     console.error("Operator login lockout reset failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "The operator console isn't available right now. Please try again." }, 503);
   }
   // Mint the session id first and persist it; if the insert fails we must not hand out a cookie that
@@ -806,6 +816,7 @@ async function operatorLogin(request, env) {
     console.error("Operator session creation failed", {
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "The operator console isn't available right now. Please try again." }, 503);
   }
 
@@ -836,6 +847,7 @@ async function operatorLogoutEverywhere(request, env) {
     console.error("Operator session lookup failed", {
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "The operator console isn't available right now. Please try again." }, 503);
   }
   if (!live) {
@@ -870,6 +882,7 @@ async function operatorLogoutEverywhere(request, env) {
     console.error("Operator logout-all batch failed", {
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't sign the other devices out. Nothing was changed." }, 500);
   }
 
@@ -985,6 +998,7 @@ async function operatorArchiveCafe(request, env, rawSlug) {
     );
   } catch (err) {
     console.error("Café archive failed", { cafeId: cafe.id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't archive that café. Nothing was changed." }, 500);
   }
   if (Number(results && results[0] && results[0].meta && results[0].meta.changes) !== 1) {
@@ -1006,6 +1020,7 @@ async function operatorRestoreCafe(request, env, rawSlug) {
   } catch (err) {
     if (isRemovalGuardFailure(err)) return json({ error: REMOVE_CONFLICT }, 409);
     console.error("Café restore failed", { cafeId: cafe.id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't restore that café. Nothing was changed." }, 500);
   }
   return json({ ok: true, slug: cafe.slug });
@@ -1044,6 +1059,7 @@ async function operatorDeleteCafe(request, env, rawSlug) {
   } catch (err) {
     if (isRemovalGuardFailure(err)) return json({ error: REMOVE_CONFLICT }, 409);
     console.error("Café delete failed", { cafeId: cafe.id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't delete that café. Nothing was changed." }, 500);
   }
 
@@ -1716,6 +1732,7 @@ async function createOrder(request, env, cafe) {
         orderId: id,
         error: err && err.message ? err.message : String(err),
       });
+      captureException(err);
 
       // Only a primary-key collision on orders.id, or the (never expected) daily-number collision the
       // unique index refuses, is retryable: a fresh attempt reads the new highest number.
@@ -2145,6 +2162,7 @@ async function createRazorpayPayment(request, env, cafe, id) {
     }
   } catch (err) {
     console.error("Payment rate-limit check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't start that payment. Please try again." }, 503);
   }
 
@@ -2178,6 +2196,7 @@ async function createRazorpayPayment(request, env, cafe, id) {
     claimOwner = await claimPaymentCreation(env, claimKey, PAYMENT_CLAIM_TTL_MS);
   } catch (err) {
     console.error("Payment claim failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't start that payment. Please try again." }, 503);
   }
   if (!claimOwner) {
@@ -2234,9 +2253,11 @@ async function createRazorpayPayment(request, env, cafe, id) {
     } catch (err) {
       if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
         console.error("Razorpay order request timed out", { orderId: current.id });
+        captureException(err);
         return json({ error: "The payment gateway took too long to answer. Please try again." }, 504);
       }
       console.error("Razorpay order request failed", err);
+      captureException(err);
       return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
     }
 
@@ -2329,6 +2350,7 @@ async function verifyRazorpayPayment(request, env, cafe, id, ctx) {
     payment = await response.json();
   } catch (err) {
     console.error("Razorpay payment lookup failed", err);
+    captureException(err);
     return json({ error: "Couldn't reach the payment gateway. Please try again." }, 502);
   }
 
@@ -2716,6 +2738,7 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     }
   } catch (err) {
     console.error("Payment rate-limit check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't start that payment. Please try again." }, 503);
   }
 
@@ -2754,6 +2777,7 @@ async function createCashfreePayment(request, env, cafe, id, url) {
     claimOwner = await claimPaymentCreation(env, claimKey, PAYMENT_CLAIM_TTL_MS);
   } catch (err) {
     console.error("Payment claim failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't start that payment. Please try again." }, 503);
   }
   if (!claimOwner) {
@@ -3185,6 +3209,7 @@ async function checkDurableApiRateLimit(request, env) {
     result = await touchRateLimit(env, key, API_MAX_REQUESTS, API_WINDOW_MS, API_MAX_REQUESTS + 1);
   } catch (err) {
     console.error("API rate-limit check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "Too many requests. Please try again." }, 503);
   }
   if (result.count > API_MAX_REQUESTS) {
@@ -3257,6 +3282,7 @@ async function login(request, env, cafe) {
     current = await readRateLimit(env, lockoutKey);
   } catch (err) {
     console.error("Login lockout check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
   if (current.count >= LOGIN_MAX_FAILURES && current.expires > Date.now()) {
@@ -3282,6 +3308,7 @@ async function login(request, env, cafe) {
       await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
     } catch (err) {
       console.error("F-07 login lockout update failed", { error: err && err.message ? err.message : String(err) });
+      captureException(err);
       return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
     }
     return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
@@ -3315,6 +3342,7 @@ async function login(request, env, cafe) {
       await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
     } catch (err) {
       console.error("Login lockout update failed", { error: err && err.message ? err.message : String(err) });
+      captureException(err);
       return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
     }
     return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
@@ -3344,6 +3372,7 @@ async function login(request, env, cafe) {
     await env.DB.prepare("DELETE FROM rate_limits WHERE key = ?").bind(lockoutKey).run();
   } catch (err) {
     console.error("Login lockout reset failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -3391,6 +3420,7 @@ async function login(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -3516,6 +3546,7 @@ async function loginTotp(request, env, cafe) {
     current = await readRateLimit(env, limitKey);
   } catch (err) {
     console.error("MFA lockout check failed", { error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
   if (current.count >= TOTP_ATTEMPTS_PER_WINDOW && current.expires > Date.now()) {
@@ -3628,6 +3659,7 @@ async function loginTotp(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -3706,6 +3738,7 @@ async function ownerMfaEnroll(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Two-factor sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -3772,6 +3805,7 @@ async function ownerMfaConfirm(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Two-factor sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -3836,6 +3870,7 @@ async function ownerMfaDisable(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Two-factor sign-in isn't available right now. Please try again." }, 503);
   }
 
@@ -4010,6 +4045,7 @@ async function ownerRevokeSession(request, env, cafe, session, prefix) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't end that session. Please try again." }, 500);
   }
 
@@ -4206,6 +4242,7 @@ async function logoutEverywhere(request, env, cafe) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't sign the other devices out. Nothing was changed." }, 500);
   }
 
@@ -4773,6 +4810,7 @@ async function verifyOwnerReauth(request, env, cafe, supplied) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "Café settings aren't available right now. Please try again." }, 503);
   }
   if (current.count >= REAUTH_MAX_FAILURES && current.expires > Date.now()) {
@@ -4809,6 +4847,7 @@ async function verifyOwnerReauth(request, env, cafe, supplied) {
         cafeId: cafe.id,
         error: err && err.message ? err.message : String(err),
       });
+      captureException(err);
       return json({ error: "Café settings aren't available right now. Please try again." }, 503);
     }
     // The session is still valid — only the re-authentication failed. The code lets the staff screen
@@ -4988,6 +5027,7 @@ async function adminSaveSettings(request, env, cafe) {
         cafeId: cafe.id,
         error: err && err.message ? err.message : String(err),
       });
+      captureException(err);
       return json({ error: "Café settings aren't available right now. Please try again." }, 503);
     }
   }
@@ -5355,6 +5395,7 @@ async function getMenuImage(env, cafe, id) {
     obj = await env.IMAGES.get(row.image_key);
   } catch (err) {
     console.error("R2 read failed", { cafeId: cafe.id, itemId: id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't load that image." }, 502);
   }
   if (!obj) return json({ error: "Not found" }, 404);
@@ -5367,6 +5408,7 @@ async function getMenuImage(env, cafe, id) {
       itemId: id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't load that image." }, 502);
   }
   const contentType = (obj.httpMetadata && obj.httpMetadata.contentType) || "application/octet-stream";
@@ -5413,6 +5455,7 @@ async function adminUploadImage(request, env, cafe, id) {
     await env.IMAGES.put(newKey, read.bytes, { httpMetadata: { contentType: v.contentType } });
   } catch (err) {
     console.error("R2 upload failed", { cafeId: cafe.id, itemId: id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't save that image. Please try again." }, 502);
   }
 
@@ -5440,8 +5483,10 @@ async function adminUploadImage(request, env, cafe, id) {
         key: newKey,
         error: cleanupError && cleanupError.message ? cleanupError.message : String(cleanupError),
       });
+      captureException(err);
     }
     console.error("D1 update failed after R2 upload", { cafeId: cafe.id, itemId: id, error: err && err.message ? err.message : String(err) });
+    captureException(err);
     return json({ error: "We couldn't save that image. Please try again." }, 502);
   }
 
@@ -5624,6 +5669,7 @@ async function operatorResetPassword(request, env, rawSlug) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't reset that password. Nothing was changed." }, 500);
   }
 
@@ -5708,6 +5754,7 @@ async function operatorAuthMode(request, env, rawSlug) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't change the sign-in mode. Nothing was changed." }, 500);
   }
 
@@ -5807,6 +5854,7 @@ async function operatorRevokeOwner(request, env, rawSlug, workosUserId) {
       cafeId: cafe.id,
       error: err && err.message ? err.message : String(err),
     });
+    captureException(err);
     return json({ error: "We couldn't revoke that owner. Nothing was changed." }, 500);
   }
   return json({ ok: true });

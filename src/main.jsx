@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import "./styles.css";
 
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
+import { report } from "./lib/monitor.js";
 import { MotionRoot } from "./lib/motionRoot.jsx";
 import Landing from "./pages/Landing.jsx";
 import Menu from "./pages/Menu.jsx";
@@ -47,6 +48,31 @@ function StartupNotice() {
   );
 }
 
+// A crash anywhere below shows a way out instead of a blank page, and is reported (src/lib/monitor.js).
+class ErrorBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error) {
+    report(error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="page-narrow">
+        <div className="state-card">
+          <h2>Something went wrong</h2>
+          <p className="muted">Reload the page to carry on. Your order, if you placed one, is safe.</p>
+          <button type="button" className="btn primary" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      </main>
+    );
+  }
+}
+
 // Moving to another page fades the new one in over 150ms. It animates #root itself with the Web
 // Animations API, so no wrapper element changes the markup the prerendered homepage hydrates, and the
 // first page of a visit shows at once.
@@ -70,6 +96,7 @@ function App({ prerendered = null }) {
   const pre = (path, element) => (prerendered && prerendered.path === path ? prerendered.element : element);
   return (
   <React.StrictMode>
+    <ErrorBoundary>
     <BrowserRouter>
       <MotionRoot>
       <StartupNotice />
@@ -143,6 +170,7 @@ function App({ prerendered = null }) {
       </Routes>
       </MotionRoot>
     </BrowserRouter>
+    </ErrorBoundary>
   </React.StrictMode>
   );
 }
@@ -158,6 +186,9 @@ const PRERENDERED = {
   "/refund-policy": () => import("./pages/Info.jsx").then((m) => <m.InfoPage page="refund-policy" />),
   "/contact": () => import("./pages/Info.jsx").then((m) => <m.ContactPage />),
 };
+// Error reporting, only in a build that has a DSN; without one this line and the Sentry chunk are dropped.
+if (import.meta.env.VITE_SENTRY_DSN) import("./lib/sentry.js").then((m) => m.start()).catch(() => {});
+
 const rootElement = document.getElementById("root");
 const path = window.location.pathname;
 if (PRERENDERED[path] && rootElement.firstElementChild) {

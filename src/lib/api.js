@@ -1,3 +1,6 @@
+import { report } from "./monitor.js";
+import { scrubPath } from "./scrub.js";
+
 // Every café lives under /c/<slug>/, so the address bar already says which tenant a page belongs
 // to. Deriving it once here means pages keep calling api("/api/menu") without threading a slug
 // through every component.
@@ -162,6 +165,9 @@ async function requestOnce(path, { body, method, headers, signal, timeoutMs }) {
       const error = new Error(code === "STARTING_UP" ? STARTUP_MESSAGE : (data && data.error) || fallbackMessage(response));
       error.status = response.status;
       error.code = code;
+      // Only the server's own failures are ours to fix: 4xx answers (signed out, sold out, too many
+      // tries, order closed) are expected, and so is a Worker that is still starting up.
+      if (response.status >= 500 && code !== "STARTING_UP") report(error, { api_path: scrubPath(scoped(path)), status: response.status });
       throw error;
     }
 
