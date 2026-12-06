@@ -2,7 +2,7 @@
 // real Worker routes in the auth harness (create, edit, clear, refuse a bad value, guest menu shows it).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEARCH_MIN_ITEMS, filterMenu, searchUseful, vegFilterUseful } from "../src/lib/menuFilter.js";
+import { SEARCH_MIN_ITEMS, filterMenu, nonVegFilterUseful, searchUseful, vegFilterUseful } from "../src/lib/menuFilter.js";
 import { SEED_MENU } from "../worker/db.js";
 import { DEMO_MENU } from "../scripts/demo-cafe.mjs";
 import { HARNESS_OWNER_PASSWORD } from "./harness/credentials.mjs";
@@ -24,6 +24,19 @@ test("the switch is offered only when it would change something", () => {
   assert.equal(vegFilterUseful(categories), true);
   assert.equal(vegFilterUseful([{ name: "A", items: [{ diet: "veg" }, { diet: null }] }]), false, "nothing to hide");
   assert.equal(vegFilterUseful([{ name: "A", items: [{ diet: null }] }]), false, "no diets stated");
+});
+
+test("Non-veg only keeps non-veg items, not egg or unstated ones, and drops emptied categories", () => {
+  const shown = filterMenu(categories, { nonVegOnly: true });
+  assert.deepEqual(shown.map((c) => c.name), ["Mains"], "Drinks and Snacks disappear");
+  assert.deepEqual(shown.flatMap((c) => c.items.map((i) => i.id)), [3], "Egg Curry is not non-veg");
+});
+
+test("the Non-veg only switch is offered only when it would change something", () => {
+  assert.equal(nonVegFilterUseful(categories), true);
+  assert.equal(nonVegFilterUseful([{ name: "A", items: [{ diet: "veg" }, { diet: "egg" }] }]), false, "an all-veg menu");
+  assert.equal(nonVegFilterUseful([{ name: "A", items: [{ diet: null }, { diet: null }] }]), false, "no diets stated");
+  assert.equal(nonVegFilterUseful([{ name: "A", items: [{ diet: "nonveg" }] }]), false, "nothing to hide");
 });
 
 test("every starter and demo item states its diet", () => {

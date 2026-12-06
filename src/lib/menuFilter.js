@@ -9,6 +9,13 @@ export function vegFilterUseful(categories) {
   return items.some((item) => item.diet) && items.some((item) => item.diet && item.diet !== "veg");
 }
 
+// "Non-veg only" likewise: at least one item is non-veg and at least one is not. Egg is its own diet
+// ("egg", brown mark), so it is not non-veg here.
+export function nonVegFilterUseful(categories) {
+  const items = (categories || []).flatMap((category) => category.items || []);
+  return items.some((item) => item.diet === "nonveg") && items.some((item) => item.diet !== "nonveg");
+}
+
 // Search is offered once a menu is long enough that scrolling stops being the quick way to find a dish.
 export const SEARCH_MIN_ITEMS = 16;
 
@@ -33,14 +40,14 @@ function matches(item, category, words) {
   return words.every((word) => haystack.includes(word));
 }
 
-export function filterMenu(categories, { vegOnly = false, query = "" } = {}) {
+export function filterMenu(categories, { vegOnly = false, nonVegOnly = false, query = "" } = {}) {
   const words = fold(query).split(" ").filter(Boolean);
   return (categories || [])
     .map((category) => ({
       ...category,
       items: (category.items || []).filter(
         // An item with no stated diet is not promised to be veg, so "Veg only" leaves it out.
-        (item) => (!vegOnly || item.diet === "veg") && matches(item, category, words)
+        (item) => (!vegOnly || item.diet === "veg") && (!nonVegOnly || item.diet === "nonveg") && matches(item, category, words)
       ),
     }))
     .filter((category) => category.items.length > 0);

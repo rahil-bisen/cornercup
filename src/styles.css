@@ -3375,6 +3375,13 @@ img {
   color: #14501f;
 }
 
+/* Non-veg only: the same switch in the non-veg mark's red. */
+.veg-toggle.nonveg.on {
+  border-color: #b3261e;
+  background: #fbeceb;
+  color: #7f1b15;
+}
+
 .veg-toggle:focus-within {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -4151,6 +4158,10 @@ select,
 
 .veg-toggle.on .veg-switch {
   background: #1e7b34;
+}
+
+.veg-toggle.nonveg.on .veg-switch {
+  background: #b3261e;
 }
 
 .veg-toggle.on .veg-knob {
