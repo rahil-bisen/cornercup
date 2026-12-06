@@ -92,11 +92,12 @@ function checkoutLoyaltyFields(body) {
     if (code.length < 4 || code.length > 12) return false;
     out.code = code;
   }
-  if (body.useOffer === true) out.offer = true;
+  // The offer on file used to apply on the number alone; it now needs its code (offerCode).
+  if (body.useOffer === true) return false;
   if (body.offersOptIn === true) out.optIn = true;
-  // A reward, the offer on file and consent all belong to a number; only one discount per order.
-  if ((out.reward || out.offer || out.optIn) && !out.phone) return false;
-  if ((out.reward ? 1 : 0) + (out.code || out.offer ? 1 : 0) > 1) return false;
+  // A reward and consent belong to a number; only one discount per order.
+  if ((out.reward || out.optIn) && !out.phone) return false;
+  if (out.reward && out.code) return false;
   return Object.keys(out).length ? out : null;
 }
 

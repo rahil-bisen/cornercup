@@ -107,7 +107,6 @@ export function CartLoyalty({
   onPhoneInput,
   useReward,
   onUseReward,
-  autoOffer,
   typedOffer,
   onTypedOffer,
   optIn,
@@ -164,9 +163,6 @@ export function CartLoyalty({
       )}
       {card && !card.canRedeem && card.refusal && card.stamps >= card.needed && <p className="muted small">{card.refusal}</p>}
 
-      {!useReward && autoOffer && !typedOffer && (
-        <p className="loyalty-offer">🎁 Your {money(autoOffer.amountCents)} welcome-back offer is applied.</p>
-      )}
       {!useReward && typedOffer && (
         <p className="loyalty-offer">
           🎁 Offer {typedOffer.code}: {money(typedOffer.amountCents)} off ·{" "}
@@ -175,7 +171,7 @@ export function CartLoyalty({
           </button>
         </p>
       )}
-      {settings.offers && !useReward && !autoOffer && !typedOffer && (
+      {settings.offers && !useReward && !typedOffer && (
         codeOpen ? (
           <div className="loyalty-code">
             <label className="field">
@@ -198,7 +194,7 @@ export function CartLoyalty({
         )
       )}
 
-      {settings.offers && phone && !(card && card.optedIn) && (
+      {settings.offers && phone && (
         <label className="loyalty-consent">
           <input type="checkbox" checked={optIn} onChange={(e) => onOptIn(e.target.checked)} />
           <span>Send me offers from {cafeName} on WhatsApp</span>

@@ -756,24 +756,27 @@ async function operatorLogin(request, env) {
   const ipHash = await clientIpHash(request);
   const lockoutKey = `login:operator:${ipHash}`;
 
-  let current;
+  let hit;
+  let everywhere;
   try {
-    current = await readRateLimit(env, lockoutKey);
+    // Counted before the password is compared, so parallel attempts can't all slip in under the limit.
+    hit = await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES + 1);
+    everywhere = await readRateLimit(env, OPERATOR_FAILURES_KEY);
   } catch (err) {
     console.error("Operator login lockout check failed", { error: err && err.message ? err.message : String(err) });
     captureException(err);
     return json({ error: "The operator console isn't available right now. Please try again." }, 503);
   }
-  if (current.count >= LOGIN_MAX_FAILURES && current.expires > Date.now()) {
-    return signinLockedOut(current.expires);
-  }
+  if (hit.count > LOGIN_MAX_FAILURES) return signinLockedOut(hit.expires);
+  // The console can reset any café's password, so guesses spread over many addresses are capped too.
+  if (everywhere.count >= OPERATOR_FAILURES_MAX) return signinLockedOut(everywhere.expires);
 
   const body = await readJson(request, BODY_LIMITS.operatorLogin);
   const attempt = String((body && (body.password || body.pin)) || "").trim();
 
   if (!attempt || !constantTimeEqual(attempt, expected)) {
     try {
-      await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
+      await touchRateLimit(env, OPERATOR_FAILURES_KEY, OPERATOR_FAILURES_MAX, OPERATOR_FAILURES_WINDOW_MS, OPERATOR_FAILURES_MAX);
     } catch (err) {
       console.error("Operator login lockout update failed", { error: err && err.message ? err.message : String(err) });
       captureException(err);
@@ -1444,6 +1447,15 @@ async function locationRefused(request, env, cafe, located) {
   return json({ error: located.refuse, code: located.code }, 403);
 }
 
+// Per café and address. Generous for a busy café whose guests share one Wi-Fi or carrier address.
+export const COUNTER_ORDERS_MAX = 30;
+const COUNTER_ORDERS_WINDOW_MS = 10 * 60 * 1000;
+
+async function counterOrdersLimited(request, env, cafe) {
+  const hit = await touchRateLimit(env, `counterorder:${cafe.id}:${await clientIpHash(request)}`, COUNTER_ORDERS_MAX, COUNTER_ORDERS_WINDOW_MS, COUNTER_ORDERS_MAX + 1);
+  return hit.count > COUNTER_ORDERS_MAX;
+}
+
 async function createOrder(request, env, cafe) {
   const headerKey = (request.headers.get("idempotency-key") || "").trim();
   const body = await readJson(request, BODY_LIMITS.checkout);
@@ -1481,6 +1493,10 @@ async function createOrder(request, env, cafe) {
   const located = locationDecision(cafeLocation(cafe), body, normalized.paymentMethod);
   if (located.error) return json({ error: located.error, code: "location_invalid" }, 400);
   if (located.refuse) return locationRefused(request, env, cafe, located);
+  // A pay-at-counter ticket costs nothing to place, so one address can't fill a café's board with them.
+  if (normalized.paymentMethod === "counter" && (await counterOrdersLimited(request, env, cafe))) {
+    return json({ error: "Too many orders from this connection. Please wait a few minutes, or ask our staff." }, 429);
+  }
 
   // Transitional: a client from before the key existed still gets an order, with no retry protection
   // — but it gets a fingerprint, so no unverifiable row is ever written again.
@@ -2514,6 +2530,12 @@ async function markOnlinePaid(env, cafe, { orderId, ref, paymentId, method }, ct
 
   const changed = Boolean(result.meta && result.meta.changes);
   if (changed) {
+    // The money is recorded either way; a ticket already cancelled needs a refund, so say so loudly.
+    const after = await env.DB.prepare("SELECT status FROM orders WHERE id = ? AND cafe_id = ?").bind(orderId, cafe.id).first();
+    if (after && after.status === "cancelled") {
+      console.error("Online payment arrived for a cancelled order; refund it", { cafeId: cafe.id, method, order: orderId, payment: paymentId });
+      captureException(new Error("Online payment arrived for a cancelled order; refund it"), { tags: { cafe: cafe.slug || String(cafe.id) } });
+    }
     await loyaltySync(env, cafe, orderId);
     notifyOwnerPaid(env, cafe, orderId, paymentId, ctx);
   } else {
@@ -2995,6 +3017,11 @@ async function hmacHex(secret, message) {
 // in-memory implementation; only the storage moved to D1 so counters survive isolate restarts.
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 8;
+// Wrong operator passwords from every address together. Reaching it also locks the real operator out
+// for up to an hour: the price of capping a distributed guess at the one key to every café.
+const OPERATOR_FAILURES_KEY = "operatorlogin:all";
+const OPERATOR_FAILURES_MAX = 100;
+const OPERATOR_FAILURES_WINDOW_MS = 60 * 60 * 1000;
 
 // Sign-in answers shared by the owner and operator pages, so both say the same thing for the same case.
 // None of them depends on which café was asked for: an unknown café is already a 404 on every café URL.
@@ -3277,17 +3304,17 @@ async function login(request, env, cafe) {
   const ipHash = await clientIpHash(request);
   const lockoutKey = `login:${cafe.id}:${ipHash}`;
 
-  let current;
+  let hit;
   try {
-    current = await readRateLimit(env, lockoutKey);
+    // Counted before the password is checked, so parallel attempts can't all slip in under the limit.
+    // A correct password clears the count below.
+    hit = await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES + 1);
   } catch (err) {
     console.error("Login lockout check failed", { error: err && err.message ? err.message : String(err) });
     captureException(err);
     return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
   }
-  if (current.count >= LOGIN_MAX_FAILURES && current.expires > Date.now()) {
-    return signinLockedOut(current.expires);
-  }
+  if (hit.count > LOGIN_MAX_FAILURES) return signinLockedOut(hit.expires);
 
   // --- CRITICAL RACE FIX: Capture auth_version BEFORE password verification ---
   // The version is read from the same café database row that supplies pass_hash, ensuring
@@ -3301,16 +3328,8 @@ async function login(request, env, cafe) {
 
   // An empty body ("{}", "[]", malformed JSON, whitespace-only or any body that resolves to a blank
   // password) cannot match a stored credential and must be rejected before the Argon2id queue, so the
-  // Argon2id binding is never handed an empty string and the login lockout counter is updated instead
-  // of being silently skipped by an unhandled validation error.
+  // Argon2id binding is never handed an empty string. The attempt was already counted above.
   if (!attempt) {
-    try {
-      await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
-    } catch (err) {
-      console.error("F-07 login lockout update failed", { error: err && err.message ? err.message : String(err) });
-      captureException(err);
-      return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
-    }
     return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
   }
 
@@ -3338,13 +3357,7 @@ async function login(request, env, cafe) {
   }
 
   if (!ok) {
-    try {
-      await touchRateLimit(env, lockoutKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
-    } catch (err) {
-      console.error("Login lockout update failed", { error: err && err.message ? err.message : String(err) });
-      captureException(err);
-      return json({ error: "Staff sign-in isn't available right now. Please try again." }, 503);
-    }
+    // Already counted before the check.
     return json({ error: SIGNIN_WRONG_PASSWORD, code: "wrong_password" }, 401);
   }
 
@@ -4553,10 +4566,22 @@ async function adminUpdateOrder(request, env, cafe, id, ctx) {
     return json({ error: "Order not found." }, 404);
   }
 
+  if (body.status === "cancelled") {
+    const cancelled = await env.DB.prepare("SELECT payment_method, payment_ref FROM orders WHERE id = ? AND cafe_id = ?").bind(id, cafe.id).first();
+    if (cancelled) await closeCashfreeOrder(env, cancelled);
+  }
   // Paid at the counter earns stamps; unpaid again or cancelled takes them back (a refund).
   if (body.paymentStatus !== undefined || body.status === "cancelled") await loyaltySync(env, cafe, id);
 
   return json({ ok: true });
+}
+
+// Closes a cancelled ticket's open Cashfree order, so a UPI request still open on the guest's phone can't
+// be paid afterwards. Best effort (cashfreeApi logs a failure): a payment that lands anyway is recorded and
+// raises the refund alert in markOnlinePaid.
+async function closeCashfreeOrder(env, order) {
+  if (paymentProvider(env) !== "cashfree" || !cashfreeConfigured(env) || order.payment_method !== "cashfree" || !order.payment_ref) return;
+  await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref)}`, { method: "PATCH", body: { order_status: "TERMINATED" } });
 }
 
 // A ticket still new and unpaid this long after it was placed is abandoned.
@@ -4570,7 +4595,7 @@ const EXPIRE_BATCH = 200;
 export async function expireUnpaidOrders(env, now = new Date()) {
   const cutoff = new Date(now.getTime() - UNPAID_ORDER_MAX_AGE_MS).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT id, cafe_id FROM orders WHERE status = 'new' AND created_at < ? AND ${NEVER_PAID_SQL} ORDER BY created_at LIMIT ?`
+    `SELECT id, cafe_id, payment_method, payment_ref FROM orders WHERE status = 'new' AND created_at < ? AND ${NEVER_PAID_SQL} ORDER BY created_at LIMIT ?`
   )
     .bind(cutoff, EXPIRE_BATCH)
     .all();
@@ -4586,6 +4611,7 @@ export async function expireUnpaidOrders(env, now = new Date()) {
     }).run();
     if (Number(result && result.meta && result.meta.changes) !== 1) continue;
     cancelled.push(row.id);
+    await closeCashfreeOrder(env, row);
     await loyaltySync(env, { id: row.cafe_id }, row.id);
   }
   if (cancelled.length) console.log("Auto-cancelled abandoned unpaid orders", { count: cancelled.length, orderIds: cancelled });

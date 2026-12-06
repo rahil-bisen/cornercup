@@ -373,10 +373,9 @@ export default function Menu() {
     };
   }, [loyaltyOn, savedPhone]);
   const loyaltyPhone = loyaltyOn ? savedPhone || cleanMobile(phoneInput) : null;
-  const autoOffer = card && card.offer && !useReward && !typedOffer ? card.offer : null;
   // Rewards and offers belong to a new order, never to items added to one.
   const discountLines = loyaltyOn && !adding
-    ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer || autoOffer, subtotalCents: total })
+    ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer, subtotalCents: total })
     : [];
   const cartTotal = total + discountLines.reduce((sum, line) => sum + line.priceCents, 0);
 
@@ -580,7 +579,6 @@ export default function Menu() {
       ? {
           loyaltyPhone,
           ...(useReward && card && card.canRedeem ? { loyaltyReward: true } : {}),
-          ...(autoOffer ? { useOffer: true } : {}),
           ...(optIn && config.loyalty.offers ? { offersOptIn: true } : {}),
         }
       : {}),
@@ -1104,7 +1102,6 @@ export default function Menu() {
                   onPhoneInput={setPhoneInput}
                   useReward={useReward}
                   onUseReward={setUseReward}
-                  autoOffer={autoOffer}
                   typedOffer={typedOffer}
                   onTypedOffer={setTypedOffer}
                   optIn={optIn}

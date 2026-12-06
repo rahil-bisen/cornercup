@@ -11,6 +11,9 @@ export const CASHFREE_BASES = {
 // A webhook older (or newer) than this is refused, so a captured request cannot be replayed later.
 export const WEBHOOK_TOLERANCE_MS = 5 * 60 * 1000;
 export const CASHFREE_TIMEOUT_MS = 15 * 1000;
+// How long a Cashfree checkout stays payable: the 24 hours after which an unpaid ticket is auto-cancelled.
+// Without it Cashfree's long default applied, so an old UPI request could be paid after a cancellation.
+export const CASHFREE_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function cashfreeBase(env) {
   return Object.hasOwn(CASHFREE_BASES, env.CASHFREE_ENV) ? CASHFREE_BASES[env.CASHFREE_ENV] : null;
@@ -49,9 +52,11 @@ export function indianMobile(value) {
 // payment_methods (the checkout's list) and payment_methods_filters (honoured when the payment is made).
 // `ref` is the Cashfree order id (the ticket id, or "<id>-<round>" once items were added to it) and
 // `amountCents` what is owed now; both default to the ticket's own id and total.
-export function cashfreeOrderBody({ order, slug, phone, origin, ref = order.id, amountCents = order.total_cents }) {
+export function cashfreeOrderBody({ order, slug, phone, origin, ref = order.id, amountCents = order.total_cents, now = Date.now() }) {
   return {
     order_id: ref,
+    // ISO 8601 without milliseconds, as in Cashfree's examples.
+    order_expiry_time: new Date(now + CASHFREE_ORDER_TTL_MS).toISOString().replace(/\.\d{3}Z$/, "Z"),
     // A JSON number, as the API asks. Number("19.99") prints back as 19.99 exactly.
     order_amount: Number(rupees(amountCents)),
     order_currency: "INR",

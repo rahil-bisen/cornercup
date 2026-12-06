@@ -34,7 +34,7 @@ function assertSecurityHeaders(headers, where) {
   );
 
   const permissions = headers.get("permissions-policy") || "";
-  for (const feature of ["geolocation=()", "camera=()", "microphone=()", "usb=()"]) {
+  for (const feature of ["geolocation=(self)", "camera=()", "microphone=()", "usb=()"]) {
     assert.ok(permissions.includes(feature), `${feature} on ${where}`);
   }
 
