@@ -311,7 +311,15 @@ function paymentMode(payments) {
   return payments.provider === "cashfree" ? "UPI payments on (Cashfree)" : "Razorpay checkout on";
 }
 
+// A one-off check that browser errors reach Sentry: a signed-in owner opens /c/<slug>/owner?sentry-test=1.
+// It throws while rendering, so the app's error boundary reports it and shows its Reload card.
+function SentryTest() {
+  throw new Error("Sentry test (browser): an owner checked that error reports arrive");
+}
+
 function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments, serviceMode, onSettingsSaved }) {
+  // Only this signed-in screen reads it; guests and the sign-in form never do.
+  const sentryTest = new URLSearchParams(window.location.search).get("sentry-test") === "1";
   // A pickup café has one code for the whole café instead of one per table.
   const counterService = serviceMode === "counter";
   const [tab, setTab] = useState("orders");
@@ -355,6 +363,7 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
 
   return (
     <div className="admin">
+      {sentryTest && <SentryTest />}
       <header className="admin-top">
         <div className="admin-brand">
           <span className="brand-mark small" aria-hidden="true">

@@ -38,15 +38,28 @@ export function gatewayName(env) {
   return env && env.PAYMENT_PROVIDER === "razorpay" ? "razorpay" : "cashfree";
 }
 
-const cspFor = (gateway) => {
+// The Sentry ingest host from a DSN ("https://key@o1.ingest.de.sentry.io/2" gives
+// "https://o1.ingest.de.sentry.io"), so the browser may send its error reports there. Nothing for no DSN,
+// or for one that isn't a Sentry ingest address.
+export function sentryIngest(dsn) {
+  try {
+    const host = new URL(dsn).hostname;
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ingest(\.[a-z]+)?\.sentry\.io$/.test(host) ? `https://${host}` : "";
+  } catch {
+    return "";
+  }
+}
+
+const cspFor = (gateway, sentryDsn) => {
   const hosts = GATEWAY_HOSTS[gateway] || GATEWAY_HOSTS.cashfree;
+  const sentry = sentryIngest(sentryDsn);
   return [
   "default-src 'self'",
   `script-src 'self' ${hosts.script} https://static.cloudflareinsights.com`,
   "style-src 'self'",
   "font-src 'self' data:",
   "img-src 'self' data:",
-  `connect-src 'self' ${hosts.connect} https://cloudflareinsights.com`,
+  `connect-src 'self' ${hosts.connect} https://cloudflareinsights.com${sentry ? ` ${sentry}` : ""}`,
   `frame-src ${hosts.frame}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -85,13 +98,14 @@ export function json(data, status = 200, headers = {}) {
 
 // Wrap an arbitrary Response (e.g. a static asset from env.ASSETS.fetch) so the
 // security headers are present without changing its body, status or other headers.
-// `gateway` picks the payment hosts in the CSP ("cashfree" unless told otherwise).
-export function withSecurityHeaders(response, gateway = "cashfree") {
+// `gateway` picks the payment hosts in the CSP ("cashfree" unless told otherwise); `sentryDsn` adds
+// Sentry's ingest host to connect-src.
+export function withSecurityHeaders(response, gateway = "cashfree", sentryDsn = "") {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     headers.set(name, value);
   }
-  headers.set("content-security-policy", cspFor(gateway));
+  headers.set("content-security-policy", cspFor(gateway, sentryDsn));
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

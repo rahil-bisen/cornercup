@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import { ensureDb } from "./db.js";
 import { expireUnpaidOrders, handleApi } from "./api.js";
 import { winbackCron } from "./loyalty.js";
@@ -5,6 +6,7 @@ import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
 import { isPrerenderedPath } from "./seo-routes.js";
 import site from "../site.json" with { type: "json" };
+import { scrubBreadcrumb, scrubEvent, scrubPath } from "../src/lib/scrub.js";
 
 // One public address: www.<site> answers with a permanent redirect to the same path on the bare host,
 // so guests, cookies and sessions all live on one origin.
@@ -13,10 +15,10 @@ const SITE_URL = site.siteUrl.replace(/\/+$/, "");
 const HOURLY_CRON = "0 * * * *";
 const WWW_HOST = `www.${new URL(SITE_URL).hostname}`;
 
-export default {
+const handler = {
   async fetch(request, env, ctx) {
-    // The CSP allows only the active payment gateway's hosts.
-    const withSecurityHeaders = (response) => withHeaders(response, gatewayName(env));
+    // The CSP allows only the active payment gateway's hosts, and Sentry's when it is set up.
+    const withSecurityHeaders = (response) => withHeaders(response, gatewayName(env), env.SENTRY_DSN);
     const url = new URL(request.url);
     if (url.hostname === WWW_HOST) return Response.redirect(`${SITE_URL}${url.pathname}${url.search}`, 301);
 
@@ -32,6 +34,7 @@ export default {
         await ensureDb(env);
       } catch (err) {
         console.error("API startup error", err && err.stack ? err.stack : err);
+        Sentry.captureException(err);
         return withSecurityHeaders(
           json({ error: "Starting up, please wait…", code: "STARTING_UP" }, 503)
         );
@@ -41,6 +44,7 @@ export default {
         return withSecurityHeaders(await handleApi(request, env, url, ctx));
       } catch (err) {
         console.error("API error", err && err.stack ? err.stack : err);
+        Sentry.captureException(err);
         return withSecurityHeaders(json({ error: "Something went wrong. Please try again." }, 500));
       }
     }
@@ -72,12 +76,31 @@ export default {
 
   // Hourly: cancel abandoned unpaid tickets. Daily at 06:00 IST (00:30 UTC): refresh each café's
   // win-back list and its offer codes.
-  async scheduled(event, env, ctx) {
+  // Awaited, not handed to waitUntil, so a failing job reaches Sentry before the run ends.
+  async scheduled(event, env) {
     if (!env.DB) return;
     const job = event.cron === HOURLY_CRON ? expireUnpaidOrders : winbackCron;
-    ctx.waitUntil(ensureDb(env).then(() => job(env)));
+    await ensureDb(env);
+    await job(env);
   },
 };
+
+// Sentry for the Worker: errors only, off unless SENTRY_DSN is set. Each report keeps the URL path with
+// ids replaced and nothing else of the request (no headers, cookies, body or query), and no console lines,
+// which can carry gateway replies (src/lib/scrub.js).
+export default Sentry.withSentry(
+  (env) => ({
+    dsn: env.SENTRY_DSN,
+    enabled: Boolean(env.SENTRY_DSN),
+    release: env.SENTRY_RELEASE,
+    tracesSampleRate: 0,
+    sendDefaultPii: false,
+    integrations: (defaults) => defaults.filter((integration) => integration.name !== "Console"),
+    beforeSend: (event) => scrubEvent(event, { path: true }),
+    beforeBreadcrumb: (crumb) => (crumb.category === "console" ? null : scrubBreadcrumb(crumb, scrubPath)),
+  }),
+  handler
+);
 
 // Café pages are thin for search (a menu, a table, an order) and would dilute the site, so they are kept
 // out of the index. A café that wants its own landing page (/c/<slug>) found in search is listed in

@@ -341,6 +341,23 @@ the café list itself is operator-only.
 | `CAFE_TZ_OFFSET_MIN` | Optional starting clock offset only when bootstrapping the first café. |
 | `SEED_DEMO_DATA` | Local/test only. Must not be enabled in production; it seeds the sample menu and numbered tables. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_OWNER_CHAT_ID` | Optional. Paid orders are pushed to Telegram, with three attempts; a failure never affects the payment. |
+| `SENTRY_DSN` | Optional Worker secret (`npx wrangler secret put SENTRY_DSN`). Turns on error reports from the Worker (API errors, the crons) and adds the DSN's ingest host to the CSP's `connect-src`, which the browser needs too. Unset: no reports, no CSP change. |
+| `SENTRY_RELEASE` | Optional Worker var naming the release its reports are filed under. |
+| `VITE_SENTRY_DSN` | Build-time, public (it ends up in the browser bundle). Turns on error reports from the browser. Use a DSN from the same Sentry organisation as `SENTRY_DSN`, so the CSP allows its host. Unset: no Sentry code is shipped at all. |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Build-time only, never in client code. With `SENTRY_AUTH_TOKEN` set, `npm run build` uploads hidden source maps for the browser bundle and deletes the `.map` files from `dist`, so they are never served. `SENTRY_RELEASE` names that release; otherwise it is the commit's short hash. |
+
+#### Error monitoring (Sentry)
+
+Errors only: no performance tracing and no session replay. Every report goes through `src/lib/scrub.js`
+first: the browser keeps the page path without its query or hash (the order pages' track token is in
+`#t=`); the Worker keeps the URL path with order ids and other ids replaced by `:id`. Request headers,
+cookies and bodies, request bodies in breadcrumbs, console lines, the user, and any phone, location, token,
+password or code field are dropped. The browser does not report expected API answers (4xx, a Worker still
+starting up), network failures or aborts; it reports 5xx answers with the path as the `api_path` tag.
+
+To check that reports arrive, once: sign in as the café owner and open `/c/<slug>/owner?sentry-test=1`
+(the browser) and `/api/cafes/<slug>/admin/sentry-test` (the Worker). Both answer only a signed-in owner of
+that café.
 
 There is no database connection string to set: the database is the `DB` D1 binding, already attached to each environment.
 
