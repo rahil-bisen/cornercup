@@ -298,17 +298,8 @@ async function recentRewards(env, cafeId, customerId) {
   return (results || []).map((r) => ({ status: r.status, paid: Boolean(r.paid), businessDate: r.business_date }));
 }
 
-async function offerOnFile(env, cafeId, customerId, now) {
-  return env.DB.prepare(
-    "SELECT * FROM winback_codes WHERE cafe_id = ? AND customer_id = ? AND sent_at IS NOT NULL AND used_at IS NULL AND expires_at > ? " +
-      "ORDER BY sent_at DESC LIMIT 1"
-  )
-    .bind(cafeId, customerId, now)
-    .first();
-}
-
 // What a guest's own device may see about its number: the stamp count, what a full card gives,
-// whether the reward can be used now, and whether a win-back offer is waiting. Never the number.
+// whether the reward can be used now. Never the number, its consent or its offers: anyone can type a number.
 export async function loyaltyCard(env, cafeId, phone, { now, tzOffsetMin }) {
   const settings = await readLoyaltySettings(env, cafeId);
   if (!settings.enabled && !settings.winbackEnabled) return { enabled: false };
@@ -325,7 +316,6 @@ export async function loyaltyCard(env, cafeId, phone, { now, tzOffsetMin }) {
     });
     if (!refusal && reward.type === "item" && !(reward.item && reward.item.available)) refusal = "item";
   }
-  const offer = settings.winbackEnabled && customer ? await offerOnFile(env, cafeId, customer.id, now) : null;
   return {
     enabled: settings.enabled,
     stamps,
@@ -334,8 +324,6 @@ export async function loyaltyCard(env, cafeId, phone, { now, tzOffsetMin }) {
     reward: reward && reward.label ? { type: reward.type, label: reward.label, ...(reward.amountCents ? { amountCents: reward.amountCents } : {}) } : null,
     canRedeem: settings.enabled && !refusal,
     refusal: refusal && settings.enabled ? REWARD_REFUSALS[refusal] : null,
-    offer: offer ? { amountCents: offer.amount_cents } : null,
-    optedIn: Boolean(customer && customer.opt_in),
   };
 }
 
@@ -391,14 +379,10 @@ export async function prepareCheckoutLoyalty(env, cafeId, loyalty, { subtotalCen
     out.reward = reward.type;
   }
 
-  if (loyalty.code || loyalty.offer) {
+  // An offer is redeemed only with its code: the WhatsApp message is the proof, a typed number is not.
+  if (loyalty.code) {
     if (!settings.winbackEnabled) return { error: CODE_REFUSALS.off };
-    let row = null;
-    if (loyalty.code) {
-      row = await env.DB.prepare("SELECT * FROM winback_codes WHERE cafe_id = ? AND code = ?").bind(cafeId, loyalty.code).first();
-    } else if (out.customerId) {
-      row = await offerOnFile(env, cafeId, out.customerId, now);
-    }
+    const row = await env.DB.prepare("SELECT * FROM winback_codes WHERE cafe_id = ? AND code = ?").bind(cafeId, loyalty.code).first();
     const refusal = codeRefusal(row, now);
     if (refusal) return { error: CODE_REFUSALS[refusal] };
     const off = Math.min(row.amount_cents, subtotalCents - 100);
@@ -425,7 +409,7 @@ export function checkoutLoyaltyStatements(env, p) {
     if (p.optIn) {
       out.push(
         env.DB.prepare(
-          `UPDATE customers SET opt_in = 1, opt_in_at = ?, opt_out_at = NULL WHERE id = ? AND cafe_id = ? AND opt_in = 0 AND ${own}`
+          `UPDATE customers SET opt_in = 1, opt_in_at = ? WHERE id = ? AND cafe_id = ? AND opt_in = 0 AND opt_out_at IS NULL AND ${own}`
         ).bind(p.now, p.customerId, p.cafeId, ...ownBinds)
       );
     }

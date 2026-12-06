@@ -120,7 +120,7 @@ async function setup(settings = {}) {
 
 let orderSeq = 0;
 // An order for café 1, linked to the member, with the given lines and loyalty part, as checkout writes it.
-async function placeOrder(env, db, { customerId, lines = [[1, 1]], reward = null, codeId = null, createdAt = NOW, businessDate = "2026-12-03", cafeId = 1 }) {
+async function placeOrder(env, db, { customerId, lines = [[1, 1]], reward = null, codeId = null, optIn = false, createdAt = NOW, businessDate = "2026-12-03", cafeId = 1 }) {
   orderSeq += 1;
   const id = `O${orderSeq}`;
   db.prepare(
@@ -138,7 +138,7 @@ async function placeOrder(env, db, { customerId, lines = [[1, 1]], reward = null
     );
   }
   env.DB.batch(
-    checkoutLoyaltyStatements(env, { orderId: id, cafeId, key: `k${id}`, fingerprint: "fp", now: createdAt, businessDate, customerId, reward, codeId })
+    checkoutLoyaltyStatements(env, { orderId: id, cafeId, key: `k${id}`, fingerprint: "fp", now: createdAt, businessDate, customerId, reward, codeId, optIn })
   );
   return id;
 }
@@ -436,4 +436,37 @@ test("a deletion request removes the number, its stamps and offers, but keeps th
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
   }
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM orders WHERE id = ?").get(order).n, 1);
+});
+
+// Security audit F1, F6, F8: a typed number is not proof of owning it.
+test("a number alone can't spend its offer, re-consent after an opt-out, or read its consent and offers", async () => {
+  const { db, env } = await setup();
+  const old = "2026-10-20T06:00:00.000Z";
+  const member = await ensureCustomer(env, 1, PHONE, old);
+  db.prepare("UPDATE customers SET opt_in = 1, opt_in_at = ? WHERE id = ?").run(old, member);
+  for (let i = 0; i < 2; i += 1) pay(db, await placeOrder(env, db, { customerId: member, createdAt: old, businessDate: "2026-10-20" }), old);
+  const { rows } = await buildWinbackList(env, { id: 1, name: "Café One" }, NOW);
+  await markWinbackSent(env, 1, rows[0].codeId, NOW);
+
+  // F1: the offer on file is not applied without its code, even if a client sends offer: true.
+  const prepared = await prepareCheckoutLoyalty(env, 1, { phone: PHONE, offer: true }, { subtotalCents: 13000, now: NOW, tzOffsetMin: TZ });
+  assert.ifError(prepared.error);
+  assert.deepEqual(prepared.lines, []);
+  assert.equal(prepared.codeId, null);
+
+  // F8: the stamp card shows neither the consent nor the offer to whoever typed the number.
+  const card = await loyaltyCard(env, 1, PHONE, { now: NOW, tzOffsetMin: TZ });
+  assert.equal("offer" in card, false);
+  assert.equal("optedIn" in card, false);
+
+  // F6: after an opt-out, ticking the box at checkout does not opt the number back in.
+  db.prepare("UPDATE customers SET opt_in = 0, opt_out_at = ? WHERE id = ?").run(NOW, member);
+  await placeOrder(env, db, { customerId: member, optIn: true });
+  const after = db.prepare("SELECT opt_in, opt_out_at FROM customers WHERE id = ?").get(member);
+  assert.equal(after.opt_in, 0);
+  assert.equal(after.opt_out_at, NOW);
+  // A number that never opted out still can.
+  const fresh = await ensureCustomer(env, 1, "9123456780", NOW);
+  await placeOrder(env, db, { customerId: fresh, optIn: true });
+  assert.equal(db.prepare("SELECT opt_in FROM customers WHERE id = ?").get(fresh).opt_in, 1);
 });
