@@ -5253,3 +5253,9 @@ select,
 .powered-by a:hover {
   text-decoration: underline;
 }
+
+/* On the menu it closes the page, centred under the last section. */
+.menu-page > .powered-by {
+  margin-top: 28px;
+  text-align: center;
+}
