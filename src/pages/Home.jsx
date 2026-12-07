@@ -186,14 +186,7 @@ function NavBar() {
       <div className="cq-navbg" aria-hidden="true" />
       <nav className="cq-wrap cq-nav">
         <a href="#top" className="cq-logo" aria-label="CornerQR home">
-          <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-            <rect x="2" y="2" width="30" height="30" rx="8" fill="#c2410c" />
-            <rect x="8" y="8" width="7" height="7" rx="1.5" fill="#fbf3e8" />
-            <rect x="19" y="8" width="7" height="7" rx="1.5" fill="#fbf3e8" />
-            <rect x="8" y="19" width="7" height="7" rx="1.5" fill="#fbf3e8" />
-            <rect x="19" y="19" width="3.5" height="3.5" fill="#fbf3e8" />
-            <rect x="22.5" y="22.5" width="3.5" height="3.5" fill="#fbf3e8" />
-          </svg>
+          <svg width="34" height="34" viewBox="0 0 100 100" fill="none" aria-hidden="true"><rect width="100" height="100" rx="26" fill="#1c1210"/><path d="M24 30c-4 3.5 4 6 0 10M35 24c-4 3.5 4 6 0 10" stroke="#ffffff" strokeWidth="4.4" strokeLinecap="round" fill="none"/><g transform="translate(6,17) scale(.82)"><path d="M45 46A16 16 0 1 0 45 66" stroke="#f9f1e6" strokeWidth="9" strokeLinecap="round" fill="none"/><circle cx="68" cy="56" r="16" stroke="#e2562b" strokeWidth="9" fill="none"/><path d="M84 56V86" stroke="#e2562b" strokeWidth="9" strokeLinecap="round" fill="none"/><rect x="63" y="51" width="10" height="10" rx="3.2" fill="#f9f1e6"/></g></svg>
           <span className="cq-h">CornerQR</span>
         </a>
         <div className="cq-links">
