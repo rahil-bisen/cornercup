@@ -811,8 +811,8 @@ export default function Menu() {
   return (
     <main className="menu-page">
       <header className="menu-head">
-        <span className="brand-mark small" aria-hidden="true">
-          ☕
+        <span className="brand-mark small brand-initial" aria-hidden="true">
+          {(cafe || "").trim().charAt(0).toUpperCase() || "☕"}
         </span>
         <div className="menu-head-text">
           <p className="eyebrow">{cafe}</p>
