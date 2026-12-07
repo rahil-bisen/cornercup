@@ -29,7 +29,7 @@
   inset: 0;
   z-index: -1;
   transform: translateY(calc((1 - var(--lvl)) * 100%));
-  transition: transform .9s cubic-bezier(.2, 1.3, .4, 1);
+  transition: transform .45s cubic-bezier(.2, 1.15, .4, 1);
 }
 /* constant gentle bobbing so it never looks frozen */
 .ccb-bob {
@@ -64,7 +64,7 @@
   position: absolute;
   inset: 0;
   transform-origin: 50% 0;
-  animation: ccb-slosh 1s ease-out;
+  animation: ccb-slosh .55s ease-out;
 }
 @keyframes ccb-slosh {
   0% { transform: scaleY(1.04) skewY(-2.5deg); }
@@ -81,7 +81,7 @@
   border-radius: 50%;
   border: 1px solid rgba(255, 240, 220, .8);
   opacity: 0;
-  animation: ccb-bubble 1s ease-out forwards;
+  animation: ccb-bubble .6s ease-out forwards;
 }
 .ccb-slosh i:nth-of-type(1) { left: 22%; }
 .ccb-slosh i:nth-of-type(2) { left: 52%; width: 4px; height: 4px; animation-delay: .14s; }

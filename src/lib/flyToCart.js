@@ -1,8 +1,8 @@
 // "Add to cart" projectile: a small copy of the item's photo (or a dot if there is no photo)
 // is thrown from the + button in an arc and drops into the cart bar, which then gives a little bump.
-// Web Animations API only, no dependencies. About 0.65 s.
+// Web Animations API only, no dependencies. About 0.4 s.
 
-const MS = 650;
+const MS = 400;
 
 export function flyToCart(button) {
   if (!button || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -52,12 +52,12 @@ export function flyToCart(button) {
       const s = 1 - 0.6 * t; // shrinks as it falls into the cart
       frames.push({ transform: `translate(${x}px,${y}px) scale(${s}) rotate(${t * 220}deg)`, opacity: t > 0.9 ? (1 - t) * 10 : 1 });
     }
-    const anim = ball.animate(frames, { duration: MS, easing: "cubic-bezier(.35,.1,.6,1)" });
+    const anim = ball.animate(frames, { duration: MS, easing: "cubic-bezier(.3,.1,.5,1)" });
     anim.onfinish = anim.oncancel = () => {
       ball.remove();
       document.querySelector(".cart-bar")?.animate(
         [{ transform: "scale(1)" }, { transform: "scale(1.06)" }, { transform: "scale(.98)" }, { transform: "scale(1)" }],
-        { duration: 360, easing: "ease-out" },
+        { duration: 220, easing: "ease-out" },
       );
     };
   });
