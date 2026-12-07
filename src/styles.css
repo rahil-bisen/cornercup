@@ -5229,3 +5229,33 @@ select,
 .menu-item .menu-foot { margin-top: 4px; gap: 4px; }
 /* A narrow card: the Sold out pill drops under the name instead of squeezing it letter by letter. */
 .menu-item .menu-title { flex-wrap: wrap; row-gap: 4px; }
+
+/* Café initial in the menu header tile, and the quiet "Powered by CornerQR" line. */
+.brand-initial {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.powered-by {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+}
+
+.powered-by a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.powered-by a:hover {
+  text-decoration: underline;
+}
+
+/* On the menu it closes the page, centred under the last section. */
+.menu-page > .powered-by {
+  margin-top: 28px;
+  text-align: center;
+}

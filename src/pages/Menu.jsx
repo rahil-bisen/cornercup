@@ -23,6 +23,7 @@ import {
 } from "../lib/checkout.js";
 import { flyToCart } from "../lib/flyToCart.js";
 import CoffeeCartBar from "../components/CoffeeCartBar.jsx";
+import { PoweredBy } from "../components/SiteFooter.jsx";
 import { MAX_QTY, addIfAllowed, addToCart, canAdd, itemGroups, lineKey, migrateCart, replaceLine, resolveLines, setLineQty } from "../lib/cartLines.js";
 import UsualCard from "../components/UsualCard.jsx";
 import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
@@ -811,8 +812,8 @@ export default function Menu() {
   return (
     <main className="menu-page">
       <header className="menu-head">
-        <span className="brand-mark small" aria-hidden="true">
-          ☕
+        <span className="brand-mark small brand-initial" aria-hidden="true">
+          {(cafe || "").trim().charAt(0).toUpperCase() || "☕"}
         </span>
         <div className="menu-head-text">
           <p className="eyebrow">{cafe}</p>
@@ -1047,6 +1048,8 @@ export default function Menu() {
           </div>
         </>
       )}
+
+      {data && <PoweredBy />}
 
       {/* Springs up with the first item and slides away when the cart empties. The count and total
           roll to their new value; the live region announces the final value once. */}
