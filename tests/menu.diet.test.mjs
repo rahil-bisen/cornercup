@@ -13,7 +13,7 @@ const categories = [
   { name: "Snacks", items: [{ id: 5, name: "Samosa", diet: "veg" }] },
 ];
 
-test("Veg only keeps veg items, drops unstated ones, and drops emptied categories", () => {
+test("Veg keeps veg items, drops unstated ones, and drops emptied categories", () => {
   const shown = filterMenu(categories, { vegOnly: true });
   assert.deepEqual(shown.map((c) => c.name), ["Drinks", "Snacks"]);
   assert.deepEqual(shown.flatMap((c) => c.items.map((i) => i.id)), [1, 5]);
@@ -26,13 +26,13 @@ test("the switch is offered only when it would change something", () => {
   assert.equal(vegFilterUseful([{ name: "A", items: [{ diet: null }] }]), false, "no diets stated");
 });
 
-test("Non-veg only keeps non-veg items, not egg or unstated ones, and drops emptied categories", () => {
+test("Non-veg keeps non-veg items, not egg or unstated ones, and drops emptied categories", () => {
   const shown = filterMenu(categories, { nonVegOnly: true });
   assert.deepEqual(shown.map((c) => c.name), ["Mains"], "Drinks and Snacks disappear");
   assert.deepEqual(shown.flatMap((c) => c.items.map((i) => i.id)), [3], "Egg Curry is not non-veg");
 });
 
-test("the Non-veg only switch is offered only when it would change something", () => {
+test("the Non-veg switch is offered only when it would change something", () => {
   assert.equal(nonVegFilterUseful(categories), true);
   assert.equal(nonVegFilterUseful([{ name: "A", items: [{ diet: "veg" }, { diet: "egg" }] }]), false, "an all-veg menu");
   assert.equal(nonVegFilterUseful([{ name: "A", items: [{ diet: null }, { diet: null }] }]), false, "no diets stated");
@@ -122,7 +122,7 @@ test("search matches every typed word in name, description or category, ignoring
   assert.deepEqual(names("  BIRYANI "), ["Chicken Biryani", "Veg Biryani"]);
   assert.deepEqual(names("rice chicken"), ["Chicken Biryani"], "words in any order, across name and description");
   assert.deepEqual(names("coffee"), ["Café Latte", "Masala Chai"], "the category name counts");
-  assert.deepEqual(names("biryani", { vegOnly: true }), ["Veg Biryani"], "search and Veg only combine");
+  assert.deepEqual(names("biryani", { vegOnly: true }), ["Veg Biryani"], "search and Veg combine");
   assert.deepEqual(names("pizza"), []);
   assert.deepEqual(names(""), ["Café Latte", "Masala Chai", "Chicken Biryani", "Veg Biryani"]);
 });

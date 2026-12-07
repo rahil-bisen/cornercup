@@ -141,10 +141,10 @@ export default function Menu() {
   // A café that exists but has not added any items yet. Without this the page rendered its header over
   // an empty body, which reads as broken rather than "not ready".
   const menuEmpty = Boolean(data && !data.categories.some((category) => category.items.length > 0));
-  // "Veg only" is offered only when the menu marks diets and has something that is not veg.
+  // "Veg" is offered only when the menu marks diets and has something that is not veg.
   const [vegOnly, setVegOnly] = useState(false);
   const showVegFilter = Boolean(data && vegFilterUseful(data.categories));
-  // "Non-veg only" is its mirror; the two switch each other off, since both on would show nothing.
+  // "Non-veg" is its mirror; the two switch each other off, since both on would show nothing.
   const [nonVegOnly, setNonVegOnly] = useState(false);
   const showNonVegFilter = Boolean(data && nonVegFilterUseful(data.categories));
   // Search appears once the menu is long enough to need it (more than 15 items).
@@ -959,7 +959,7 @@ export default function Menu() {
                     <span className="veg-knob" />
                   </span>
                   <DietMark diet="veg" />
-                  <span>Veg only</span>
+                  <span>Veg</span>
                 </label>
               )}
               {showNonVegFilter && (
@@ -976,7 +976,7 @@ export default function Menu() {
                     <span className="veg-knob" />
                   </span>
                   <DietMark diet="nonveg" />
-                  <span>Non-veg only</span>
+                  <span>Non-veg</span>
                 </label>
               )}
             </div>
