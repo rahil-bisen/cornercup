@@ -230,7 +230,7 @@ test("F-08: sign-in under, at, and past its limit", { skip: skipAuth }, async ()
     assert.equal(over.status, 413, "one byte past the limit is refused");
     const payload = await over.json();
     assert.deepEqual(payload, { error: "That request is too large." }, "one generic message, no limit, no payload");
-    assert.equal(over.headers.get("cache-control"), "no-store", "the 413 carries the usual JSON headers");
+    assert.equal(over.headers.get("cache-control"), "private, no-store", "the 413 carries the usual JSON headers");
 
     // Streamed body with no Content-Length: the byte count, not the header, decides.
     const streamed = await fetch(`${AUTH}/api/cafes/${cafe.slug}/admin/login`, {

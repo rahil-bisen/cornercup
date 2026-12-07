@@ -47,7 +47,7 @@ const GENERIC_DENIED = "You can't open this café with that account.";
 function redirect(location, headers = {}) {
   return new Response(null, {
     status: 303,
-    headers: { location, "cache-control": "no-store", "referrer-policy": "no-referrer", ...headers },
+    headers: { location, "cache-control": "private, no-store", "referrer-policy": "no-referrer", ...headers },
   });
 }
 
@@ -149,7 +149,7 @@ export async function ownerStart(request, env, cafe) {
     status: 302,
     headers: {
       location: authorizeUrl(env, { state, challenge }),
-      "cache-control": "no-store",
+      "cache-control": "private, no-store",
       "referrer-policy": "no-referrer",
     },
   });
@@ -488,7 +488,7 @@ export async function ownerLogout(request, env, cafe) {
 
   const headers = {
     "set-cookie": sessionCookie(request, "", 0, cookieName(cafe)),
-    "cache-control": "no-store",
+    "cache-control": "private, no-store",
   };
   if (!revoked) {
     return json({ error: "We couldn't end that session on the server. Please try again." }, 500, headers);

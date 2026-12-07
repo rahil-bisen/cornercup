@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -311,6 +311,9 @@ export const MIGRATIONS = [
   // Why a ticket was cancelled (v8). 'auto_expired' is the hourly cleanup of abandoned unpaid tickets;
   // NULL is a staff Cancel.
   "ALTER TABLE orders ADD COLUMN cancelled_reason TEXT",
+  // The guest menu and settings are cached for a short while (worker/publicCache.js); every owner change
+  // bumps this (v9), so the next guest gets a new cache entry instead of the old menu.
+  "ALTER TABLE cafes ADD COLUMN menu_version INTEGER NOT NULL DEFAULT 0",
 ];
 
 // Columns added by MIGRATIONS cannot be indexed before they exist, so these run afterwards.

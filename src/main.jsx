@@ -6,10 +6,8 @@ import "./styles.css";
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
 import { report } from "./lib/monitor.js";
 import { MotionRoot } from "./lib/motionRoot.jsx";
-import Landing from "./pages/Landing.jsx";
 import Menu from "./pages/Menu.jsx";
-import OrderStatus from "./pages/OrderStatus.jsx";
-import Legal from "./pages/Legal.jsx";
+import { prefetchGuestData } from "./lib/menuData.js";
 
 // The staff screens (and the QR-code library only they use) load when they are opened, so a guest on a
 // slow phone connection downloads just the menu, cart and tracking code.
@@ -20,6 +18,14 @@ const InfoPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m
 const ContactPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.ContactPage })));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const Operator = lazy(() => import("./pages/Operator.jsx"));
+// Guest pages other than the menu: the order page is prefetched as soon as the menu has loaded
+// (src/pages/Menu.jsx), so placing an order never waits on it.
+const OrderStatus = lazy(() => import("./pages/OrderStatus.jsx"));
+const Landing = lazy(() => import("./pages/Landing.jsx"));
+const Legal = lazy(() => import("./pages/Legal.jsx"));
+
+// Guest pages draw nothing while their chunk arrives (usually already prefetched), so no "Loading…" flashes.
+const Guest = ({ children }) => <Suspense fallback={null}>{children}</Suspense>;
 
 function StaffScreen({ children }) {
   return (
@@ -141,13 +147,13 @@ function App({ prerendered = null }) {
           }
         />
 
-        <Route path="/c/:slug" element={<Landing />} />
+        <Route path="/c/:slug" element={<Guest><Landing /></Guest>} />
         {/* A ?table=N link opens the same menu; without a table the page asks for one. */}
         <Route path="/c/:slug/menu" element={<Menu />} />
         <Route path="/c/:slug/t/:tableId" element={<Menu />} />
-        <Route path="/c/:slug/t/:tableId/order/:orderId" element={<OrderStatus />} />
+        <Route path="/c/:slug/t/:tableId/order/:orderId" element={<Guest><OrderStatus /></Guest>} />
         {/* Counter-service orders have no table, so they get their own order URL. */}
-        <Route path="/c/:slug/order/:orderId" element={<OrderStatus />} />
+        <Route path="/c/:slug/order/:orderId" element={<Guest><OrderStatus /></Guest>} />
         <Route
           path="/c/:slug/owner"
           element={
@@ -164,7 +170,7 @@ function App({ prerendered = null }) {
             </StaffScreen>
           }
         />
-        <Route path="/c/:slug/:legal" element={<Legal />} />
+        <Route path="/c/:slug/:legal" element={<Guest><Legal /></Guest>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -191,6 +197,8 @@ if (import.meta.env.VITE_SENTRY_DSN) import("./lib/sentry.js").then((m) => m.sta
 
 const rootElement = document.getElementById("root");
 const path = window.location.pathname;
+// A table QR: ask for the café's settings and its menu together, before React has even rendered.
+prefetchGuestData(path);
 if (PRERENDERED[path] && rootElement.firstElementChild) {
   PRERENDERED[path]().then((element) => hydrateRoot(rootElement, <App prerendered={{ path, element }} />));
 } else {

@@ -22,6 +22,7 @@ import {
   tombstoneStatement,
 } from "./orders.js";
 import { captureException } from "@sentry/cloudflare";
+import { bumpMenuVersion, bumpMenuVersionBySlug, cachedPublic } from "./publicCache.js";
 import { OrderIdUnavailableError, freshOrderId, isOrderIdCollision } from "./orderids.js";
 import {
   buildWinbackList,
@@ -446,7 +447,12 @@ async function routeApi(request, env, url, ctx) {
   if (path[0] === "owner" && path[1] === "callback" && method === "GET") {
     return ownerCallback(request, env, url);
   }
-  if (path[0] === "operator") return operatorApi(request, env, path.slice(1));
+  if (path[0] === "operator") {
+    const response = await operatorApi(request, env, path.slice(1));
+    // Any operator change to a café (sign-in mode, archive, restore) refreshes its cached guest menu.
+    if (method !== "GET" && path[1] === "cafes" && path[2] && response.status < 400) await bumpMenuVersionBySlug(env, path[2]);
+    return response;
+  }
 
   // Every other route is scoped to one café, so a slug in the path decides which tenant's data
   // a request can see. An unknown slug is a 404 rather than a fallback, which keeps tenants apart.
@@ -459,7 +465,32 @@ async function routeApi(request, env, url, ctx) {
   return json({ error: "Not found" }, 404);
 }
 
+// Owner sign-in and sign-out are not menu changes, and order handling (the busiest staff path) never
+// touches the menu; every other signed-in owner write refreshes the cached guest menu and settings.
+const NOT_MENU_WRITES = new Set(["login", "logout", "orders"]);
+
 async function handleCafeApi(request, env, url, ctx, cafe, path) {
+  const method = request.method;
+  if (path[0] === "menu" && path.length === 1 && method === "GET") {
+    return cachedPublic(request, cafe, "menu", () => getMenu(env, url, cafe));
+  }
+  if (path[0] === "config" && path.length === 1 && method === "GET") {
+    // What the deployment's own settings add (gateway, keys, ordering on/off) is part of the key, so a
+    // secret or deploy that changes them is never answered with the old settings.
+    const deployment = JSON.stringify([paymentsConfig(env), trackingConfigured(env)]);
+    return cachedPublic(request, cafe, "config", () => getConfig(env, cafe), deployment);
+  }
+  const response = await routeCafeApi(request, env, url, ctx, cafe, path);
+  // 401 (no owner session) and 503 (sign-in unavailable) are answered before anything is written.
+  // Anything else from a signed-in owner may have changed what guests see; bumping when it did not
+  // only costs one cache miss.
+  if (path[0] === "admin" && method !== "GET" && !NOT_MENU_WRITES.has(path[1]) && response.status !== 401 && response.status !== 503) {
+    await bumpMenuVersion(env, cafe.id);
+  }
+  return response;
+}
+
+async function routeCafeApi(request, env, url, ctx, cafe, path) {
   const method = request.method;
 
   if (path[0] === "menu" && path.length === 3 && path[2] === "image" && method === "GET") {
@@ -1248,8 +1279,21 @@ function paymentProvider(env) {
 
 // Table service or counter service. Both are decided per café from the staff panel and stored in
 // D1; SERVICE_MODE only supplies the starting value for a deployment that has never been edited.
-async function getConfig(env, cafe) {
+// The payment part of /config: it comes from the deployment's settings, not the café's.
+function paymentsConfig(env) {
   const provider = paymentProvider(env);
+  return {
+    provider,
+    gateway: provider !== "none",
+    keyId: provider === "razorpay" ? env.RAZORPAY_KEY_ID : null,
+    // Which Cashfree environment the browser SDK must start in.
+    ...(provider === "cashfree" ? { mode: cashfreeTestMode(env) ? "sandbox" : "production" } : {}),
+    // Test keys or sandbox: checkout and the board say "TEST MODE: no real money".
+    testMode: provider === "razorpay" ? razorpayTestMode(env) : provider === "cashfree" && cashfreeTestMode(env),
+  };
+}
+
+async function getConfig(env, cafe) {
   const settings = cafeSettings(cafe);
   const loyalty = await readLoyaltySettings(env, cafe.id);
   const reward = loyalty.enabled ? await rewardInfo(env, cafe.id, loyalty) : null;
@@ -1281,15 +1325,7 @@ async function getConfig(env, cafe) {
       rewardLabel: reward ? reward.label : null,
       offers: loyalty.winbackEnabled,
     },
-    payments: {
-      provider,
-      gateway: provider !== "none",
-      keyId: provider === "razorpay" ? env.RAZORPAY_KEY_ID : null,
-      // Which Cashfree environment the browser SDK must start in.
-      ...(provider === "cashfree" ? { mode: cashfreeTestMode(env) ? "sandbox" : "production" } : {}),
-      // Test keys or sandbox: checkout and the board say "TEST MODE: no real money".
-      testMode: provider === "razorpay" ? razorpayTestMode(env) : provider === "cashfree" && cashfreeTestMode(env),
-    },
+    payments: paymentsConfig(env),
   });
 }
 
@@ -4486,7 +4522,7 @@ async function adminSalesCsv(env, cafe, url) {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="sales-${cafe.slug}-${range.date}.csv"`,
-      "cache-control": "no-store",
+      "cache-control": "private, no-store",
     },
   });
 }
