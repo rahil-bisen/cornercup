@@ -379,12 +379,12 @@ export const SEED_MENU = [
   ["Cold Drinks", "Buttermilk", "Chilled, with curry leaf and ginger.", 6000, "🥛", 150, "veg"],
   ["Cold Drinks", "Mineral Water", "One litre, chilled.", 2000, "💧", 160, "veg"],
 
-  ["Snacks", "Veg Grilled Sandwich", "Mint chutney, cheese, pressed on the grill.", 12000, "🥪", 210, "veg"],
-  ["Snacks", "Paneer Tikka Sandwich", "Tandoori paneer, onion, capsicum.", 16000, "🥪", 220, "veg"],
-  ["Snacks", "Peri Peri Fries", "Crisp fries tossed in peri peri.", 13000, "🍟", 230, "veg"],
-  ["Snacks", "Veg Momos (6)", "Steamed, with fiery red chutney.", 9000, "🥟", 240, "veg"],
-  ["Snacks", "Chicken Momos (6)", "Steamed, minced filling, red chutney.", 12000, "🥟", 250, "nonveg"],
-  ["Snacks", "Cheese Garlic Bread", "Molten cheese on toasted bread.", 14000, "🧄", 260, "veg"],
+  ["Appetizer", "Veg Grilled Sandwich", "Mint chutney, cheese, pressed on the grill.", 12000, "🥪", 210, "veg"],
+  ["Appetizer", "Paneer Tikka Sandwich", "Tandoori paneer, onion, capsicum.", 16000, "🥪", 220, "veg"],
+  ["Appetizer", "Peri Peri Fries", "Crisp fries tossed in peri peri.", 13000, "🍟", 230, "veg"],
+  ["Appetizer", "Veg Momos (6)", "Steamed, with fiery red chutney.", 9000, "🥟", 240, "veg"],
+  ["Appetizer", "Chicken Momos (6)", "Steamed, minced filling, red chutney.", 12000, "🥟", 250, "nonveg"],
+  ["Appetizer", "Cheese Garlic Bread", "Molten cheese on toasted bread.", 14000, "🧄", 260, "veg"],
 
   ["Mains", "Veg Biryani", "Dum-cooked, with raita and mirchi ka salan.", 22000, "🍚", 310, "veg"],
   ["Mains", "Chicken Biryani", "Long grain rice, tender thigh, raita.", 28000, "🍗", 320, "nonveg"],

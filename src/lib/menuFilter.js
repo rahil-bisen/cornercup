@@ -2,14 +2,14 @@
 // Categories keep their order; a category left with no items disappears, so the category rail and the
 // sections never point at an empty heading.
 
-// The "Veg only" switch is offered only when it would change something: the menu states diets for at
+// The "Veg" switch is offered only when it would change something: the menu states diets for at
 // least one item, and at least one item is not veg.
 export function vegFilterUseful(categories) {
   const items = (categories || []).flatMap((category) => category.items || []);
   return items.some((item) => item.diet) && items.some((item) => item.diet && item.diet !== "veg");
 }
 
-// "Non-veg only" likewise: at least one item is non-veg and at least one is not. Egg is its own diet
+// "Non-veg" likewise: at least one item is non-veg and at least one is not. Egg is its own diet
 // ("egg", brown mark), so it is not non-veg here.
 export function nonVegFilterUseful(categories) {
   const items = (categories || []).flatMap((category) => category.items || []);
@@ -46,7 +46,7 @@ export function filterMenu(categories, { vegOnly = false, nonVegOnly = false, qu
     .map((category) => ({
       ...category,
       items: (category.items || []).filter(
-        // An item with no stated diet is not promised to be veg, so "Veg only" leaves it out.
+        // An item with no stated diet is not promised to be veg, so "Veg" leaves it out.
         (item) => (!vegOnly || item.diet === "veg") && (!nonVegOnly || item.diet === "nonveg") && matches(item, category, words)
       ),
     }))

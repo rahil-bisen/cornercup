@@ -67,10 +67,10 @@ export const DEMO_MENU = [
   ["Cold Drinks", "Fresh Lime Soda", "Sweet or salted, your call.", 7000, "🍋", true, "veg"],
   ["Cold Drinks", "Buttermilk", "Chilled chaas with curry leaf and ginger.", 5000, "🥛", true, "veg"],
 
-  ["Snacks", "Veg Grilled Sandwich", "Mint chutney, cheese and vegetables, pressed on the grill.", 11000, "🥪", true, "veg"],
-  ["Snacks", "Paneer Tikka Sandwich", "Tandoori paneer, onion and capsicum.", 15000, "🥪", true, "veg"],
-  ["Snacks", "Cheese Garlic Bread", "Molten cheese on toasted garlic bread.", 13000, "🧄", true, "veg"],
-  ["Snacks", "Veg Momos (6)", "Steamed, with fiery red chutney.", 9000, "🥟", true, "veg"],
+  ["Appetizer", "Veg Grilled Sandwich", "Mint chutney, cheese and vegetables, pressed on the grill.", 11000, "🥪", true, "veg"],
+  ["Appetizer", "Paneer Tikka Sandwich", "Tandoori paneer, onion and capsicum.", 15000, "🥪", true, "veg"],
+  ["Appetizer", "Cheese Garlic Bread", "Molten cheese on toasted garlic bread.", 13000, "🧄", true, "veg"],
+  ["Appetizer", "Veg Momos (6)", "Steamed, with fiery red chutney.", 9000, "🥟", true, "veg"],
 
   ["Mains", "Veg Biryani", "Dum-cooked, with raita and mirchi ka salan.", 21000, "🍚", true, "veg"],
   ["Mains", "Chicken Biryani", "Long-grain rice, tender chicken, raita.", 27000, "🍗", false, "nonveg"],
