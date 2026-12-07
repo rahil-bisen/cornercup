@@ -61,7 +61,7 @@ test("F-04: API JSON carries the full header set and is never cached", () => {
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
-  assert.equal(response.headers.get("cache-control"), "no-store", "personalised data is not cacheable");
+  assert.equal(response.headers.get("cache-control"), "private, no-store", "personalised data is not cacheable");
   assertSecurityHeaders(response.headers, "API JSON");
   assert.equal(response.headers.get("access-control-allow-origin"), null, "no CORS opening");
 });
@@ -91,7 +91,7 @@ test("F-04: a response that already sets a security header cannot weaken it", ()
 test("F-04: the live Worker sends the headers on /api/health", { skip }, async () => {
   const response = await fetch(`${HARNESS}/api/health`);
   assertSecurityHeaders(response.headers, "/api/health");
-  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
 
 test("CSP: a Razorpay rollback swaps in only Razorpay's hosts", () => {

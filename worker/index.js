@@ -41,7 +41,7 @@ const handler = {
       }
 
       try {
-        return withSecurityHeaders(await handleApi(request, env, url, ctx));
+        return withSecurityHeaders(privateUnlessPublic(await handleApi(request, env, url, ctx)));
       } catch (err) {
         console.error("API error", err && err.stack ? err.stack : err);
         Sentry.captureException(err);
@@ -115,15 +115,31 @@ function withRobots(response, pathname) {
   return tagged;
 }
 
-// Vite's bundles and the fonts never change under the same name (bundles are content-hashed), so they
-// are cached for a year. Pages are always revalidated, so a deploy shows up on the next visit.
+// API answers are private and never stored unless a route deliberately made them public (the cached
+// guest menu and settings, menu photos with a versioned URL). Anything that sets a cookie is private
+// whatever the route said.
+export function privateUnlessPublic(response) {
+  if (/^public\b/.test(response.headers.get("cache-control") || "") && !response.headers.has("set-cookie")) return response;
+  const sealed = new Response(response.body, response);
+  sealed.headers.set("cache-control", "private, no-store");
+  return sealed;
+}
+
+// The operator console and the owner screens: never stored anywhere.
+const STAFF_PAGE = /^\/(operator|c\/[a-z0-9-]+\/(owner|admin))\/?$/;
+
+// Vite's bundles never change under the same name (content-hashed), so they are cached for a year. The
+// two fonts are not hashed but are treated the same way: a changed font must ship under a new file name.
+// Pages are always revalidated, so a deploy shows up on the next visit.
 function withCaching(response, pathname) {
   if (!response.ok) return response;
   const cacheControl = /^\/(assets|fonts)\//.test(pathname)
     ? "public, max-age=31536000, immutable"
-    : isAppPath(pathname) || isPrerenderedPath(pathname)
-      ? "no-cache"
-      : null;
+    : STAFF_PAGE.test(pathname)
+      ? "private, no-store"
+      : isAppPath(pathname) || isPrerenderedPath(pathname)
+        ? "no-cache"
+        : null;
   if (!cacheControl) return response;
   const cached = new Response(response.body, response);
   cached.headers.set("cache-control", cacheControl);

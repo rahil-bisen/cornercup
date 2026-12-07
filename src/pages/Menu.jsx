@@ -4,6 +4,7 @@ import { api, cafePath, cafeSlug } from "../lib/api.js";
 import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../lib/config.js";
 import CafeNotFound from "../components/CafeNotFound.jsx";
 import { isCurrentScope, menuScope } from "../lib/menuScope.js";
+import { loadMenu } from "../lib/menuData.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { filterMenu, nonVegFilterUseful, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
 import DietMark from "../components/DietMark.jsx";
@@ -241,9 +242,11 @@ export default function Menu() {
     if (!activeTable && !counterService) return undefined;
     let alive = true;
     setError("");
-    api(activeTable ? `/api/menu?table=${encodeURIComponent(activeTable)}` : "/api/menu")
+    loadMenu(activeTable ? `/api/menu?table=${encodeURIComponent(activeTable)}` : "/api/menu", { fresh: menuAttempt > 0 })
       .then((payload) => {
         if (alive) setMenuState({ scope: menuScopeKey, data: payload });
+        // The order page is the next screen; fetch its code now so placing an order never waits on it.
+        import("./OrderStatus.jsx").catch(() => {});
       })
       .catch((err) => {
         if (alive && !(err && err.canceled)) setError(err.message);
@@ -1000,6 +1003,8 @@ export default function Menu() {
             {(() => {
               // Layout and exit animations for the first 30 cards only; beyond that cards just switch.
               let index = 0;
+              // The first photo on the menu is fetched first; the rest load as they scroll into view.
+              let photoShown = false;
               return visibleCategories.map((category) => (
                 <m.section
                   key={category.name}
@@ -1015,11 +1020,15 @@ export default function Menu() {
                       {category.items.map((item) => {
                         const live = index < 30;
                         index += 1;
+                        const src = resolveMenuImage(item, category.name);
+                        const priority = Boolean(src) && !photoShown;
+                        if (src) photoShown = true;
                         return (
                           <MenuItemCard
                             key={item.id}
                             item={item}
-                            src={resolveMenuImage(item, category.name)}
+                            src={src}
+                            priority={priority}
                             qty={qtyByItem.get(item.id) || 0}
                             customise={customisable(item)}
                             plusOne={lastAdd.id === item.id ? lastAdd.n : 0}
@@ -1165,7 +1174,7 @@ const CARD_EXIT = { opacity: 0, scale: 0.96, transition: { duration: 0.16, ease:
 // One menu card. Memoised: adding an item re-renders only that card. With `live`, it fades out and
 // collapses when a filter hides it, and the cards around it slide into place (Motion layout).
 // The add button and the − n + stepper are one control that grows and shrinks (Motion layout).
-const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plusOne, live, reduce, actions }) {
+const MenuItemCard = memo(function MenuItemCard({ item, src, priority, qty, customise, plusOne, live, reduce, actions }) {
   const ready = useMotionReady();
   const move = reduce ? INSTANT : SNAPPY;
   const animated = live && ready && !reduce;
@@ -1184,7 +1193,17 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, qty, customise, plu
       {src ? (
         <span className="menu-thumb">
           {/* A photograph is content, so it keeps real alt text; the placeholder is decoration. */}
-          <img src={src} alt={item.name} width="72" height="72" loading="lazy" decoding="async" onError={() => actions.broken(src)} />
+          <img
+            src={src}
+            alt={item.name}
+            width="72"
+            height="72"
+            loading={priority ? "eager" : "lazy"}
+            // React 18 passes the lowercase attribute through as is.
+            fetchpriority={priority ? "high" : undefined}
+            decoding="async"
+            onError={() => actions.broken(src)}
+          />
         </span>
       ) : (
         <span className="menu-thumb menu-thumb-placeholder" aria-hidden="true">

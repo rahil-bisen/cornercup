@@ -83,7 +83,7 @@ test("today's report counts a paid order once staff take the money, and the CSV 
     assert.equal(csv.status, 200);
     assert.match(csv.headers.get("content-type"), /^text\/csv/);
     assert.match(csv.headers.get("content-disposition"), new RegExp(`attachment; filename="sales-${ctx.cafe.slug}-${after.date}\\.csv"`));
-    assert.equal(csv.headers.get("cache-control"), "no-store");
+    assert.equal(csv.headers.get("cache-control"), "private, no-store");
     // Read the raw bytes: fetch's .text() would quietly drop the byte-order mark Excel needs.
     const bytes = new Uint8Array(await csv.arrayBuffer());
     assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf], "UTF-8 byte-order mark");

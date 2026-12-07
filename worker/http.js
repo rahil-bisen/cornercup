@@ -89,7 +89,7 @@ export function json(data, status = 200, headers = {}) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
+      "cache-control": "private, no-store",
       ...SECURITY_HEADERS,
       ...headers,
     },
