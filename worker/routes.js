@@ -51,6 +51,8 @@ export function notFoundResponse() {
 <meta name="robots" content="noindex">
 <title>Page not found · CornerQR</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/not-found.css">
 </head>
 <body>

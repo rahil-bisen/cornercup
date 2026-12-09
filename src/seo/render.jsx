@@ -270,7 +270,7 @@ export function pageHead(page, { css, preloads = [], scripts = [] }) {
     `<meta name="theme-color" content="#241814" />`,
     `<meta name="color-scheme" content="light" />`,
     `<link rel="icon" href="/favicon.svg" type="image/svg+xml" />`,
-    `<link rel="icon" href="/favicon.ico" sizes="32x32" />`,
+    `<link rel="icon" href="/favicon.ico" sizes="48x48" />`,
     `<link rel="apple-touch-icon" href="/apple-touch-icon.png" />`,
     `<link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />`,
     `<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />`,
