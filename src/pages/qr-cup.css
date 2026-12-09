@@ -1,0 +1,32 @@
+/* Scroll story: QR cubes become a cup of chai (QrCup.jsx + qrCup.js). */
+.qc{position:relative;height:380vh;margin-top:var(--cq-gap,80px)}
+.qc-stick{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#fff8ec 0%,var(--cq-cream,#fbf3e8) 60%,#f1e4d0 100%)}
+.qc-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1}
+.qc-cap{position:absolute;z-index:4;left:max(4vw,calc((100vw - 1180px)/2));top:50%;width:min(36vw,420px);transform:translateY(-50%);pointer-events:none}
+.qc-cap>div{position:absolute;left:0;top:0;width:100%;opacity:0;will-change:transform,opacity}
+.qc-eyebrow{margin:0 0 14px;font:600 12px var(--font-body,system-ui,sans-serif);letter-spacing:.2em;text-transform:uppercase;color:var(--cq-accent,#c2410c)}
+.qc .cq-h{font-weight:600;font-size:clamp(34px,4.6vw,62px);line-height:1.04;letter-spacing:-.025em}
+.qc .cq-h em{font-style:italic;color:var(--cq-accent,#c2410c)}
+.qc-cap p:not(.qc-eyebrow){margin:16px 0 0;font-size:clamp(15px,1.3vw,18px);line-height:1.55;color:var(--cq-soft,#5a4435)}
+.qc-cta{margin-top:22px;pointer-events:auto}
+.qc-fl{position:absolute;left:50%;top:50%;z-index:3;opacity:0;will-change:transform,opacity}
+.qc-ph img{display:block;width:clamp(60px,7vw,96px);height:auto;aspect-ratio:1;object-fit:cover;border-radius:50%;border:4px solid #fffaf2;box-shadow:0 18px 34px -14px rgba(60,30,10,.55)}
+.qc-ph b{position:absolute;right:-10px;bottom:-4px;background:var(--cq-ink,#241711);color:var(--cq-cream,#fbf3e8);font:700 12px var(--font-body,system-ui,sans-serif);padding:4px 9px;border-radius:99px}
+.qc-chip{background:#fffaf2;border:1px solid var(--cq-line,#e6d4bb);border-radius:99px;padding:10px 16px;font:600 14px var(--font-body,system-ui,sans-serif);color:var(--cq-ink,#241711);white-space:nowrap;box-shadow:0 14px 28px -14px rgba(60,30,10,.45)}
+.qc-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--cq-accent,#c2410c);margin-right:8px}
+.qc-hint{position:absolute;left:50%;bottom:5.4svh;transform:translateX(-50%);font:600 11px var(--font-body,system-ui,sans-serif);letter-spacing:.18em;text-transform:uppercase;color:#8a7262}
+.qc-bar{position:absolute;left:50%;bottom:3svh;width:90px;height:3px;border-radius:2px;background:rgba(36,23,17,.12);transform:translateX(-50%);overflow:hidden}
+.qc-bar i{display:block;height:100%;background:var(--cq-accent,#c2410c);transform-origin:0 50%;transform:scaleX(0)}
+@media (max-width:820px){
+  .qc{height:340vh}
+  .qc-cap{left:6vw;right:6vw;width:auto;top:9svh;transform:none}
+  .qc .cq-h{font-size:clamp(30px,8.4vw,44px)}
+  .qc-cap p:not(.qc-eyebrow){font-size:14.5px}
+  .qc-ph img{width:54px;border-width:3px}
+  .qc-ph b{font-size:10px;padding:3px 7px;right:-8px}
+  .qc-chip{display:none}
+}
+/* reduced motion: the finished cup, no pinning */
+.qc-static{height:auto}
+.qc-static .qc-stick{position:relative;height:auto;min-height:100svh}
+.qc-static .qc-hint,.qc-static .qc-bar{display:none}

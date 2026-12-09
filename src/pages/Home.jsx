@@ -11,7 +11,7 @@ import {
 } from "motion/react";
 import "./home.css";
 import Intro from "./Intro.jsx";
-import PaperUnfold from "./PaperUnfold.jsx";
+import QrCup from "./QrCup.jsx";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
@@ -499,7 +499,7 @@ export default function Home() {
         </div>
       </section>
 
-      <PaperUnfold />
+      <QrCup />
 
       <section id="who" className="cq-wrap cq-sec">
         <Reveal group className="cq-split">

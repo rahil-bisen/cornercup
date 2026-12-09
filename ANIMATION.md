@@ -45,7 +45,7 @@ Anything CSS can do alone is plain CSS.
 | Sticky "How it works" story with a progress line | `HowItWorks` (`.cq-story*`) |
 | Price counts up | `CountUp` in homeMotion.jsx |
 | FAQ answer opens and closes (AnimatePresence height) | `FaqItem` |
-| Paper vs CornerQR: a crumpled paper ball opens to fill the screen as you scroll | `<PaperUnfold>`, paperUnfold.js, paper-unfold.css |
+| QR code of 3D cubes assembles as you scroll, is scanned by a beam, then regroups into a steaming cup of chai with your item photos orbiting it | `<QrCup>`, qrCup.js, qr-cup.css |
 | Intro, once per session: a QR assembles, then shrinks into the nav logo | `<Intro>`, intro.js, intro.css, public/intro-gate.js |
 | Contact banner rises in | `Reveal` around the banner |
 | Navbar: compact with blur and shadow after 80 px; hides on scroll down, shows on scroll up | `NavBar` (`.cq-navbar`, `.cq-navbg`) |
