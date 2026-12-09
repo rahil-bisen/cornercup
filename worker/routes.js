@@ -27,8 +27,9 @@ const STATIC_PATHS = [
   /^\/assets\/[A-Za-z0-9._-]+$/,
   /^\/fonts\/[A-Za-z0-9._-]+$/,
   /^\/(favicon\.svg|favicon\.ico|apple-touch-icon\.png|og\.png|robots\.txt|sitemap\.xml|not-found\.css|intro-gate\.js)$/,
-  // Product screenshots and each page's share image (public/img, public/og).
-  /^\/(img|og)\/[A-Za-z0-9._-]+\.(webp|jpg|png)$/,
+  // Product screenshots and each page's share image (public/img, public/og), plus one plain subfolder
+  // such as public/img/cup (the home page's scroll story). The folder name has no dots, so no "..".
+  /^\/(img|og)\/([a-z0-9-]+\/)?[A-Za-z0-9._-]+\.(webp|jpg|png)$/,
 ];
 
 export function isAppPath(pathname) {

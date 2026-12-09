@@ -57,10 +57,10 @@ test("anything else is not an app path", () => {
 });
 
 test("built files are static paths; look-alikes are not", () => {
-  for (const path of ["/assets/index-CT3YVtgo.js", "/fonts/inter-latin.woff2", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/og.png", "/robots.txt", "/sitemap.xml", "/not-found.css", "/intro-gate.js"]) {
+  for (const path of ["/assets/index-CT3YVtgo.js", "/fonts/inter-latin.woff2", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/og.png", "/robots.txt", "/sitemap.xml", "/not-found.css", "/intro-gate.js", "/img/phone-menu.webp", "/img/cup/masala.webp"]) {
     assert.equal(isStaticPath(path), true, path);
   }
-  for (const path of ["/assets/", "/assets/a/b.js", "/favicon.png", "/robots.txt.bak", "/home.html", "/home"]) {
+  for (const path of ["/assets/", "/assets/a/b.js", "/favicon.png", "/robots.txt.bak", "/home.html", "/home", "/img/../worker.js", "/img/a/b/c.webp", "/img/cup/x.svg"]) {
     assert.equal(isStaticPath(path), false, path);
   }
 });
