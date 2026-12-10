@@ -18,8 +18,8 @@ export function mountSoda(box, cv, levelEl) {
   var ctx=cv.getContext('2d');if(!ctx)return function(){};
   var reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var seed=7,rnd=function(){return(seed=(seed*1664525+1013904223)>>>0)/4294967296};
-  var W,H,DPR,LEV,COL=8,N,h,v,bub=[],foam=[],streams=[];
-  function size(){var r=box.getBoundingClientRect();DPR=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=W*DPR;cv.height=H*DPR;
+  var W,H,DPR,MAXD,MAXF,MAXB,LEV,COL=8,N,h,v,bub=[],foam=[],streams=[];
+  function size(){var r=box.getBoundingClientRect();W=r.width;H=r.height;DPR=Math.min(devicePixelRatio||1,W<820?1:1.5);MAXD=W<820?120:300;MAXF=W<820?200:500;MAXB=W<820?250:700;cv.width=W*DPR;cv.height=H*DPR;
     LEV=Math.max(20,(levelEl?levelEl.offsetTop:60)-52);N=Math.ceil(W/COL)+2;h=new Float32Array(N);v=new Float32Array(N);
     streams=[];var ns=Math.max(3,Math.round(W/220));for(var i=0;i<ns;i++)streams.push({x:(i+.5)*W/ns+(rnd()-.5)*80,next:rnd()})}
   // spring surface: h = offset from the rest line, solved per column with neighbour spread
@@ -90,8 +90,9 @@ export function mountSoda(box, cv, levelEl) {
       if(dr.y>surf(dr.x,t,fill)&&dr.vy>0){drops.splice(i,1);if(dr.r>2.4)poke(dr.x,-25);continue}
       ctx.beginPath();ctx.ellipse(dr.x,dr.y,dr.r*.85,dr.r*(1+Math.min(1.2,Math.abs(dr.vy)/600)),Math.atan2(dr.vx,dr.vy)*-1,0,6.283);ctx.fillStyle='rgba(255,150,70,.95)';ctx.fill();
       ctx.beginPath();ctx.arc(dr.x-dr.r*.3,dr.y-dr.r*.3,dr.r*.35,0,6.283);ctx.fillStyle='rgba(255,255,255,.85)';ctx.fill()}
-    if(drops.length>300)drops.splice(0,drops.length-300);
-    if(foam.length>500)foam.splice(0,foam.length-500);if(bub.length>700)bub.splice(0,bub.length-700);
+    // fewer particles on phone-sized screens (set in size())
+    if(drops.length>MAXD)drops.splice(0,drops.length-MAXD);
+    if(foam.length>MAXF)foam.splice(0,foam.length-MAXF);if(bub.length>MAXB)bub.splice(0,bub.length-MAXB);
   }
   size();window.addEventListener('resize',size);
   if(reduced){frame(10,1);frame(10.03,1);return function(){window.removeEventListener('resize',size)}}
@@ -102,6 +103,8 @@ export function mountSoda(box, cv, levelEl) {
   var lastSY=window.scrollY,onScroll=function(){var d=window.scrollY-lastSY;lastSY=window.scrollY;if(vis)for(var i=0;i<N;i+=1)v[i]+=Math.max(-40,Math.min(40,d))*.6*Math.cos(i/N*Math.PI)};window.addEventListener('scroll',onScroll,{passive:true});
   var vis=false,raf=0,t0=null;
   var io=new IntersectionObserver(function(e){vis=e[0].isIntersecting;if(vis&&!raf)raf=requestAnimationFrame(loop)},{threshold:.15});io.observe(box);
-  function loop(now){raf=0;if(!vis){lastT=null;return}if(t0===null)t0=now;var t=(now-t0)/1000,u=Math.min(1,Math.max(0,(t-T_HIT)/(T_END+.1-T_HIT)));frame(t,1-Math.pow(1-u,1.5));raf=requestAnimationFrame(loop)}
-  return function(){cancelAnimationFrame(raf);io.disconnect();window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',size);box.removeEventListener('pointermove',onMove);box.removeEventListener('pointerleave',onLeave)};
+  // a hidden tab stops the loop (above); coming back starts it again
+  var onVis=function(){if(!document.hidden&&vis&&!raf)raf=requestAnimationFrame(loop)};document.addEventListener('visibilitychange',onVis);
+  function loop(now){raf=0;if(!vis||document.hidden){lastT=null;return}if(t0===null)t0=now;var t=(now-t0)/1000,u=Math.min(1,Math.max(0,(t-T_HIT)/(T_END+.1-T_HIT)));frame(t,1-Math.pow(1-u,1.5));raf=requestAnimationFrame(loop)}
+  return function(){cancelAnimationFrame(raf);io.disconnect();document.removeEventListener('visibilitychange',onVis);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',size);box.removeEventListener('pointermove',onMove);box.removeEventListener('pointerleave',onLeave)};
 }

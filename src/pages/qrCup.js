@@ -94,8 +94,9 @@ export function mountQrCup(section, { still = false } = {}) {
   let W = 0, H = 0, DPR = 1, SC = 1, TM = 0, sizes = [];
   const measure = () => {
     const r = stick.getBoundingClientRect();
-    DPR = Math.min(window.devicePixelRatio || 1, W < 820 ? 1.5 : 2);
     W = r.width; H = r.height;
+    // Sharpness costs fill rate on weak phones: at most 1.5x, and 1x on phone-sized screens.
+    DPR = Math.min(window.devicePixelRatio || 1, W < 820 ? 1 : 1.5);
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     SC = Math.min(W * (W < 820 ? 0.74 : 0.5), H * (W < 820 ? 0.4 : 0.62)) / N;
     sizes = fls.map((el) => [el.offsetWidth, el.offsetHeight]);
@@ -219,12 +220,14 @@ export function mountQrCup(section, { still = false } = {}) {
     shown += (goal - shown) * (1 - Math.pow(0.84, dt / 16.7)); // glide toward the scroll position
     if (Math.abs(goal - shown) < 0.0004) shown = goal;
     all(shown);
-    if (vis && (shown !== goal || shown > 0.6)) raf = requestAnimationFrame(tick); else last = 0; // steam keeps drifting once the cup is formed
+    if (vis && !document.hidden && (shown !== goal || shown > 0.6)) raf = requestAnimationFrame(tick); else last = 0; // steam keeps drifting once the cup is formed
   };
   const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
   const onResize = () => { measure(); kick(); };
   window.addEventListener("scroll", kick, { passive: true });
   window.addEventListener("resize", onResize);
+  const onVisible = () => { if (!document.hidden && vis) kick(); };
+  document.addEventListener("visibilitychange", onVisible);
   const watch = typeof IntersectionObserver === "function"
     ? new IntersectionObserver((es) => { vis = es[0].isIntersecting; if (vis) kick(); })
     : null;
@@ -233,6 +236,7 @@ export function mountQrCup(section, { still = false } = {}) {
   return () => {
     cancelAnimationFrame(raf);
     window.removeEventListener("scroll", kick); window.removeEventListener("resize", onResize);
+    document.removeEventListener("visibilitychange", onVisible);
     if (watch) watch.disconnect();
   };
 }
