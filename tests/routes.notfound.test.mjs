@@ -10,6 +10,7 @@ test("every route the app has is an app path, in table and counter cafés alike"
   for (const path of [
     "/",
     "/operator",
+    "/owner",
     "/about",
     "/contact",
     "/terms",
@@ -141,6 +142,7 @@ test("café pages and the operator screen carry noindex unless the café opts in
   assert.equal(await robots("/c/chai-kona"), "noindex");
   assert.equal(await robots("/c/chai-kona/t/2"), "noindex");
   assert.equal(await robots("/operator"), "noindex");
+  assert.equal(await robots("/owner"), "noindex");
   assert.equal(await robots("/"), null);
   assert.equal(await robots("/qr-code-menu"), null);
 });

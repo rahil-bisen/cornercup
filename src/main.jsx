@@ -16,6 +16,7 @@ const Home = lazy(() => import("./pages/Home.jsx"));
 // CornerQR's own pages (about, contact, terms, privacy, refunds), loaded only when visited.
 const InfoPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.InfoPage })));
 const ContactPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.ContactPage })));
+const OwnerLoginPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.OwnerLoginPage })));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const Operator = lazy(() => import("./pages/Operator.jsx"));
 // Guest pages other than the menu: the order page is prefetched as soon as the menu has loaded
@@ -137,6 +138,14 @@ function App({ prerendered = null }) {
               <ContactPage />
             </StaffScreen>
           )}
+        />
+        <Route
+          path="/owner"
+          element={
+            <StaffScreen>
+              <OwnerLoginPage />
+            </StaffScreen>
+          }
         />
         <Route
           path="/operator"

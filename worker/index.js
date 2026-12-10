@@ -108,7 +108,7 @@ export default Sentry.withSentry(
 const INDEXABLE_CAFES = new Set(site.indexableCafes || []);
 function withRobots(response, pathname) {
   const cafe = /^\/c\/([a-z0-9-]+)(\/.*)?$/.exec(pathname);
-  if (!cafe && !pathname.startsWith("/operator")) return response;
+  if (!cafe && !/^\/(operator|owner)\/?$/.test(pathname)) return response;
   if (cafe && INDEXABLE_CAFES.has(cafe[1]) && (!cafe[2] || cafe[2] === "/")) return response;
   const tagged = new Response(response.body, response);
   tagged.headers.set("x-robots-tag", "noindex");

@@ -39,9 +39,9 @@ await bundle("src/pages/Info.jsx", infoBundlePath);
 const React = (await import("react")).default;
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, Routes, Route } = await import("react-router-dom");
 const { default: Home } = await import(pathToFileURL(bundlePath).href);
-const { InfoPage, ContactPage } = await import(pathToFileURL(infoBundlePath).href);
+const { InfoPage, ContactPage, OwnerLoginPage } = await import(pathToFileURL(infoBundlePath).href);
 
 // The pages use router links (the footer, "Contact us"), so they render inside a router as in the app.
 async function render(element) {
@@ -158,6 +158,97 @@ test("the prerendered homepage hydrates without a mismatch", async () => {
   try {
     assert.deepEqual(errors, [], "no hydration warnings");
     assert.equal(document.querySelector('meta[name="description"]').getAttribute("content").startsWith("QR code menu and digital menu"), true);
+  } finally {
+    await act(async () => rootNode.unmount());
+    container.remove();
+  }
+});
+
+// Types into a React-controlled input the way a browser does.
+async function type(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+const submit = (form) => act(async () => form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
+
+test("the trial form checks its fields, then opens WhatsApp with the café's details", async () => {
+  globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => "{}" });
+  const opened = [];
+  dom.window.open = (...args) => { opened.push(args); return null; };
+  const page = await render(React.createElement(Home));
+  try {
+    const form = page.container.querySelector("form.cq-trial");
+    assert.ok(form, "the trial form is in #contact");
+    assert.ok(page.container.querySelector("#contact").textContent.includes("Start your 14-day free trial"));
+    assert.ok(page.hrefs().includes("/owner"), "the navbar and footer link to the owner login");
+    const field = (name) => form.elements[name];
+    assert.equal(field("phone").getAttribute("inputmode"), "numeric");
+    assert.equal(form.querySelector('label[for="trial-cafe"]').textContent, "Café name");
+
+    await submit(form);
+    assert.equal(opened.length, 0, "nothing opens while required fields are empty");
+    for (const name of ["name", "cafe", "phone", "city"]) assert.equal(field(name).getAttribute("aria-invalid"), "true", name);
+    assert.equal(field("tables").getAttribute("aria-invalid"), null, "tables is optional");
+    assert.equal(document.activeElement, field("name"), "focus moves to the first problem");
+
+    await type(field("name"), "Asha");
+    await type(field("cafe"), "Chai Kona");
+    await type(field("phone"), "12345");
+    await type(field("city"), "Nagpur");
+    await submit(form);
+    assert.equal(opened.length, 0, "a short number is refused");
+    assert.match(form.querySelector("#trial-phone-error").textContent, /10-digit/);
+
+    await type(field("phone"), "+91 98765 43210");
+    await type(field("tables"), "8");
+    await submit(form);
+    assert.equal(opened.length, 1);
+    const [url, target, features] = opened[0];
+    assert.equal(target, "_blank");
+    assert.equal(features, "noopener");
+    assert.ok(url.startsWith("https://wa.me/917875908369?text="), url);
+    assert.equal(
+      decodeURIComponent(url.split("?text=")[1]),
+      "Hi CornerQR, I want the 14-day free trial.\nName: Asha\nCafé: Chai Kona\nPhone: 9876543210\nCity: Nagpur\nTables: 8\nI'll send a photo of my menu here."
+    );
+    assert.match(form.querySelector('[role="status"]').textContent, /WhatsApp opened\. Send the message and attach a photo of your menu/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("the owner login turns a pasted café link into that café's owner page, and refuses nonsense", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const rootNode = createRoot(container);
+  await act(async () =>
+    rootNode.render(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/owner"] },
+        React.createElement(
+          Routes,
+          null,
+          React.createElement(Route, { path: "/owner", element: React.createElement(OwnerLoginPage) }),
+          React.createElement(Route, { path: "/c/:slug/owner", element: React.createElement("p", { id: "landed" }, "owner page") })
+        )
+      )
+    )
+  );
+  try {
+    assert.match(container.querySelector("h1").textContent, /Owner login/);
+    const input = container.querySelector("#owner-link");
+    assert.equal(container.querySelector('label[for="owner-link"]').textContent, "Your café link");
+    await type(input, "cornerqr.in");
+    await submit(container.querySelector("form"));
+    assert.equal(container.querySelector("#landed"), null);
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+    await type(input, "https://cornerqr.in/c/chai-kona/menu");
+    await submit(container.querySelector("form"));
+    assert.ok(container.querySelector("#landed"), "it went to /c/chai-kona/owner");
   } finally {
     await act(async () => rootNode.unmount());
     container.remove();

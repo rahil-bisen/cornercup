@@ -13,9 +13,11 @@ import "./home.css";
 import Intro from "./Intro.jsx";
 import QrCup from "./QrCup.jsx";
 import CqFooter from "./CqFooter.jsx";
+import TrialForm from "../components/TrialForm.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
+import { Link } from "react-router-dom";
 import { MotionButton, MotionLink } from "../components/MotionButton.jsx";
 import DrawUnderline from "../components/motion/DrawUnderline.jsx";
 import QrBuild from "../components/motion/QrBuild.jsx";
@@ -194,6 +196,7 @@ function NavBar() {
           <a href="#how">How it works</a>
           <a href="#who">Who we are</a>
           <a href="#pricing">Pricing</a>
+          <Link to="/owner" className="cq-ownerlink">Owner login</Link>
           <MotionLink to="/contact" className="cq-btn cq-btn-light cq-btn-sm">Contact us</MotionLink>
         </div>
       </nav>
@@ -274,7 +277,7 @@ function Hero({ mode, setMode }) {
             </p>
             <div className="cq-cta cq-fu cq-d4">
               <MotionLink href={DEMO_MENU_PATH} className="cq-btn cq-btn-accent" primary magnetic={tryMagnet}>Try the demo menu</MotionLink>
-              <MotionLink href="#contact" className="cq-btn cq-btn-ghost" magnetic={getMagnet}>Get it for my café</MotionLink>
+              <MotionLink href="#contact" className="cq-btn cq-btn-ghost" magnetic={getMagnet}>Start free trial</MotionLink>
             </div>
             <p className="cq-fine cq-fu cq-d5">Free pilot for your first café. Set up in a day.</p>
           </div>
@@ -526,7 +529,7 @@ export default function Home() {
             <p className="cq-h cq-price">₹0</p>
             <p className="cq-mute2">for your first 14 days</p>
             <ul><li>Menu setup done for you</li><li>QR codes for every table or counter</li><li>Owner dashboard and live order board</li><li>Online payments switched on</li></ul>
-            <MotionLink href="#contact" className="cq-btn cq-btn-accent" primary>Start the free pilot</MotionLink>
+            <MotionLink href="#contact" className="cq-btn cq-btn-accent" primary>Start free trial</MotionLink>
           </Item>
           <Item className="cq-plan">
             <p className="cq-eyebrow cq-accent">Monthly plan</p>
@@ -551,8 +554,9 @@ export default function Home() {
       <section id="contact" className="cq-wrap cq-sec cq-lastsec">
         <Reveal group className="cq-contact">
           <Item as="p" className="cq-contacteyebrow">Get started</Item>
-          <Item as="h2" className="cq-h cq-bigh">Want this at your café?</Item>
+          <Item as="h2" className="cq-h cq-bigh">Start your 14-day free trial</Item>
           <Item as="p" className="cq-contactlede">Message us and we will have your demo menu ready to scan within a day.</Item>
+          <Item className="cq-trialwrap"><TrialForm /></Item>
           <Item className="cq-chips">
             <a className="cq-chip" href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>
             <a className="cq-chip" href={`tel:+91${COMPANY.phone}`}>+91 {COMPANY.phone}</a>

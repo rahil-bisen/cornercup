@@ -35,6 +35,7 @@
 .cq-logo{display:flex;align-items:center;gap:10px;font-size:24px;flex:none}
 .cq-logo .cq-h{color:var(--cq-cream)}
 .cq-links{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;font-size:15px;font-weight:500}
+.cq-links .cq-ownerlink{white-space:nowrap;font-size:14px;opacity:.75;text-decoration:underline;text-underline-offset:3px}.cq-links .cq-ownerlink:hover{opacity:1}
 .cq-herogrid{display:flex;flex-wrap:wrap;gap:48px;align-items:center;margin-top:70px}
 .cq-herotext{flex:1 1 520px;min-width:0}
 .cq-title{font-size:clamp(48px,8.2vw,112px);line-height:.98;letter-spacing:-.04em}
@@ -217,6 +218,23 @@ html{scroll-behavior:smooth}
 .cq-chip{padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);font-weight:600;font-size:16px;color:#fff}
 .cq-chip:hover{background:rgba(255,255,255,.26)}
 .cq-contact .cq-cta{margin-top:32px}
+/* Forms: the 14-day trial sign-up (home #contact) and the owner login (/owner). A white card. */
+.cq-form{display:grid;gap:18px;background:#fff;color:var(--cq-ink);border-radius:24px;padding:28px;box-shadow:0 1px 0 #ecdcc6;text-align:left;max-width:560px}
+.cq-formgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cq-field{display:grid;gap:6px;min-width:0}
+.cq-field label{font-weight:600;font-size:15px}
+.cq-input{width:100%;min-height:48px;padding:10px 14px;border:1.5px solid #e0cdb6;border-radius:12px;background:#fffaf3;color:var(--cq-ink);font:inherit;font-size:16px}
+.cq-input:focus{outline:none;border-color:var(--cq-accent);box-shadow:0 0 0 3px rgba(226,86,43,.25)}
+.cq-input[aria-invalid="true"]{border-color:#b42318}
+.cq-fieldhint{margin:0;font-size:14px;color:var(--cq-soft)}
+.cq-fieldhint a,.cq-trialdone a{color:var(--cq-accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.cq-fielderr{margin:0;font-size:14px;font-weight:600;color:#b42318}
+.cq-trialdone{margin:0;padding:14px 16px;border-radius:14px;background:#ecfdf3;color:#05603a;font-size:15px;line-height:1.55}
+.cq-form .cq-btn{justify-self:start}
+.cq-trialwrap{width:100%;max-width:560px;margin-top:32px}
+.cq-trial{margin:0 auto}
+@media (max-width:400px){.cq-links a.cq-ownerlink{margin-right:10px}.cq-links .cq-btn-sm{padding:0 16px}}
+@media (max-width:640px){.cq-formgrid{grid-template-columns:1fr}.cq-form{padding:22px}.cq-form .cq-btn{justify-self:stretch}}
 @media (max-width:640px){.cq-contact{padding:52px 22px}}
 
 /* Button text colours: `.cqhome a{color:inherit}` was winning over the button classes, which left
@@ -233,6 +251,8 @@ html{scroll-behavior:smooth}
   .cq-nav{flex-wrap:nowrap;gap:12px}
   .cq-links{flex-wrap:nowrap;gap:0}
   .cq-links a:not(.cq-btn){display:none}
+  .cq-links a.cq-ownerlink{display:inline;margin-right:12px;font-size:13px}
+  .cq-links .cq-btn{white-space:nowrap}
   .cq-logo{font-size:21px}
   .cq-hero{padding:76px 0 64px}
   .cq-herogrid{margin-top:26px;gap:36px}
