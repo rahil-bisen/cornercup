@@ -66,14 +66,14 @@ const FEATURES = [
 ];
 // Also published as FAQPage structured data in the prerendered homepage (scripts/prerender.mjs).
 export const FAQS = [
-  ["How much does a QR code menu cost in India?", `Free tools can make a view-only QR menu that shows prices but takes no orders. CornerQR, which takes orders and UPI payments, costs ${COMPANY.price} per café per month after a free first month, with no commission on orders. You can cancel at any time before the next renewal.`],
+  ["How much does a QR code menu cost in India?", `Free tools can make a view-only QR menu that shows prices but takes no orders. CornerQR, which takes orders and UPI payments, costs ${COMPANY.price} per café per month after a 14-day free trial, with no commission on orders. You can cancel at any time before the next renewal.`],
   ["Can customers pay with UPI from the QR menu?", "Yes. Guests pay from the same screen with any UPI app, processed by Cashfree Payments, which settles the money to your bank account. An order counts as paid only once the payment is confirmed. Guests can also choose to pay at the counter."],
   ["Do customers need an app?", "No. They scan the QR code with their phone camera and the menu opens in the phone's browser. Nothing to download, no sign-up."],
   ["Can I change prices on my digital menu anytime?", "Yes. Edit a price, add an item or mark something sold out from your phone or laptop, and every table sees the change at once. The printed QR codes stay the same."],
   ["Does it work for small cafés and tea stalls?", "Yes. A small café or tea stall can use one QR code at the counter with pickup numbers that reset every day, and run the order board on the owner's phone. There is no hardware to buy."],
   ["Does it work for counter pickup as well as tables?", "Yes. Choose table service with a QR code per table, or counter pickup with one QR code and a daily pickup number."],
   ["Can I run more than one café?", "Yes. Each café has its own menu, owner login and QR codes."],
-  ["Can I try it before paying?", "Yes. The first month is a free pilot, and we set up your menu for you."],
+  ["Can I try it before paying?", "Yes. The first 14 days are a free pilot, and we set up your menu for you."],
 ];
 
 function useCursorTrail() {
@@ -524,14 +524,14 @@ export default function Home() {
           <Item className="cq-plan cq-dark">
             <p className="cq-eyebrow cq-amber">Free pilot</p>
             <p className="cq-h cq-price">₹0</p>
-            <p className="cq-mute2">for your first month</p>
+            <p className="cq-mute2">for your first 14 days</p>
             <ul><li>Menu setup done for you</li><li>QR codes for every table or counter</li><li>Owner dashboard and live order board</li><li>Online payments switched on</li></ul>
             <MotionLink href="#contact" className="cq-btn cq-btn-accent" primary>Start the free pilot</MotionLink>
           </Item>
           <Item className="cq-plan">
             <p className="cq-eyebrow cq-accent">Monthly plan</p>
             <p className="cq-h cq-price">{price ? <CountUp {...price} /> : MONTHLY_PRICE || "Ask us"}</p>
-            <p className="cq-mute3">per café, per month, after the free first month. Cancel any time.</p>
+            <p className="cq-mute3">per café, per month, after the 14-day free trial. Cancel any time.</p>
             <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by email, phone and WhatsApp</li><li>Payment gateway charges are billed by Cashfree Payments</li></ul>
             <MotionLink href="#contact" className="cq-btn cq-btn-dark">Ask about this plan</MotionLink>
           </Item>

@@ -40,8 +40,8 @@ export const SOFTWARE = {
   description: "QR code menu, ordering and UPI payments for cafés and restaurants in India: guests scan, order and pay from their phone, and orders land on the café's kitchen screen.",
   publisher: { "@id": ORG_ID },
   offers: [
-    { "@type": "Offer", name: "Free pilot", price: "0", priceCurrency: "INR", description: "The first month for your café, free" },
-    { "@type": "Offer", name: "Monthly plan", price: COMPANY.price.replace(/\D/g, ""), priceCurrency: "INR", description: "Per café, per month, after the free first month" },
+    { "@type": "Offer", name: "Free pilot", price: "0", priceCurrency: "INR", description: "The first 14 days for your café, free" },
+    { "@type": "Offer", name: "Monthly plan", price: COMPANY.price.replace(/\D/g, ""), priceCurrency: "INR", description: "Per café, per month, after the 14-day free trial" },
   ],
 };
 
@@ -155,7 +155,7 @@ function ToolPage({ page }) {
       </section>
       <aside className="seo-upsell">
         <p className="seo-cta-title cq-h">Want ordering and UPI too? Try CornerQR</p>
-        <p>Guests order and pay from the table, orders land on your kitchen screen, and you change prices without reprinting a single code. Free for the first month.</p>
+        <p>Guests order and pay from the table, orders land on your kitchen screen, and you change prices without reprinting a single code. Free for the first 14 days.</p>
         <div className="seo-cta-row">
           <a className="cq-btn cq-btn-accent" href="/qr-ordering-system">See how CornerQR works</a>
           <a className="cq-btn cq-btn-light seo-btn-line" href="/pricing">Pricing</a>

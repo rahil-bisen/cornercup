@@ -20,7 +20,7 @@ export const TOOL = {
     { h2: "Where your menu is kept" },
     { p: "Nowhere on our servers. The whole menu is packed into the QR code's link itself, after the # sign, and phones never send that part of a link to a server. That is why there is no sign-up, and also why a menu change needs a new QR code: print the cards again after editing. Very long menus make dense codes, so keep the list to your main items, or print the code larger." },
     { h2: "When to move to a full ordering system" },
-    { p: "A view-only menu replaces printed cards, but guests still order through your staff. If you want guests to order and pay by UPI from the table, with orders arriving on a kitchen screen and prices you can change without reprinting, that is what [CornerQR](/qr-ordering-system) does. The first month is free and we set up your menu for you." },
+    { p: "A view-only menu replaces printed cards, but guests still order through your staff. If you want guests to order and pay by UPI from the table, with orders arriving on a kitchen screen and prices you can change without reprinting, that is what [CornerQR](/qr-ordering-system) does. The first 14 days are free and we set up your menu for you." },
     { p: "New to QR menus? Read [how to make a QR code menu, step by step](/guides/how-to-make-a-qr-code-menu) and [how to set up table QR codes](/guides/table-qr-code-setup)." },
   ],
   faq: [

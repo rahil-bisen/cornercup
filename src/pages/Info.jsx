@@ -21,7 +21,7 @@ const PAGES = {
         "Each café has its own menu, its own owner login and its own QR codes. We provide the software. We do not prepare, sell or deliver the food: the café does.",
       ]],
       ["How we are paid", [
-        `Cafés pay ${COMPANY.name} a flat monthly subscription of ${COMPANY.price} per café, after a free first month. See the pricing section on the home page and our refund and cancellation policy for details.`,
+        `Cafés pay ${COMPANY.name} a flat monthly subscription of ${COMPANY.price} per café, after a 14-day free trial. See the pricing section on the home page and our refund and cancellation policy for details.`,
       ]],
       ["Get in touch", [`Write to ${COMPANY.email} or call +91 ${COMPANY.phone}. Our full contact details are on the contact page.`]],
     ],
@@ -35,7 +35,7 @@ const PAGES = {
         `${COMPANY.name} provides online software that lets cafés publish a QR menu, receive orders from guests and manage those orders. These terms apply to café owners and staff who open an account, and to guests who use a café's menu through our service.`,
       ]],
       ["2. Subscription and fees", [
-        `The service costs ${COMPANY.price} per café per month, in Indian rupees, after a free first month. Taxes, if applicable, are shown when you are charged. We may change prices for future months with at least 30 days' notice by email.`,
+        `The service costs ${COMPANY.price} per café per month, in Indian rupees, after a 14-day free trial. Taxes, if applicable, are shown when you are charged. We may change prices for future months with at least 30 days' notice by email.`,
         "A café may cancel at any time before its next renewal date, as set out in the refund and cancellation policy.",
       ]],
       ["3. Café responsibilities", [
@@ -95,15 +95,15 @@ const PAGES = {
   },
   "refund-policy": {
     title: "Refund & cancellation policy",
-    description: "How to cancel your CornerQR subscription, the free first month, and when subscription fees are refunded.",
+    description: "How to cancel your CornerQR subscription, the free 14-day trial, and when subscription fees are refunded.",
     lede: `Last updated ${UPDATED}. This covers the ${COMPANY.name} subscription that cafés pay us.`,
     sections: [
       ["Cancelling your subscription", [
         "You can cancel at any time before your next renewal date. If you cancel before the renewal date you will not be charged for the next month, and you can keep using the service until the end of the period you have already paid for.",
         `To cancel, email ${COMPANY.email} or message us on WhatsApp at +91 ${COMPANY.phone} from the contact details of your café account. We confirm the cancellation in writing.`,
       ]],
-      ["Free first month", [
-        "The first month is free. You will not be charged during it, and you can cancel before it ends without paying anything.",
+      ["Free 14-day trial", [
+        "The first 14 days are free. You will not be charged during the trial, and you can cancel before it ends without paying anything.",
       ]],
       ["Refunds", [
         "Subscription fees already paid for a period that has started are not refunded.",
