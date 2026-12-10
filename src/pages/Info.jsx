@@ -5,7 +5,7 @@ import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 
-const UPDATED = "2 December 2026";
+const UPDATED = "10 December 2026";
 
 const PAGES = {
   about: {
