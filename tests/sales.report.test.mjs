@@ -189,6 +189,17 @@ test("the CSV lists every order in the period with café-local time and its item
   assert.match(second, /"10:30","1 x Masala Chai","30\.00","counter","unpaid","cancelled"$/);
 });
 
+test("the CSV says why the hourly job cancelled an order, so the owner can find and check it", async () => {
+  const db = freshDb();
+  const expired = order(db, { date: "2026-12-02", at: "2026-12-02T05:00:00.000Z", total: 1000, pay: "unpaid", status: "cancelled" });
+  const unverified = order(db, { date: "2026-12-02", at: "2026-12-02T06:00:00.000Z", total: 2000, pay: "submitted", status: "cancelled" });
+  db.prepare("UPDATE orders SET cancelled_reason = 'auto_expired' WHERE id = ?").run(expired);
+  db.prepare("UPDATE orders SET cancelled_reason = 'auto_expired_unverified' WHERE id = ?").run(unverified);
+  const [, first, second] = await csvLines(db, "day", "2026-12-02");
+  assert.match(first, /"unpaid","Auto-cancelled: not paid within 24 hours"$/);
+  assert.match(second, /"submitted","Auto-cancelled: UPI payment was never verified"$/);
+});
+
 test("only a real day, month or year is accepted", () => {
   for (const [period, date] of [
     ["week", "2026-12-02"],

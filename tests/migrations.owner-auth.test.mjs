@@ -93,7 +93,7 @@ const PHASE_1_POST_PATTERNS = [
   /idx_owner_sessions_identity/,
 ];
 
-const PHASE_2B_POST_PATTERNS = [/idx_owner_claims_/, /idx_provider_revocations_due/];
+const PHASE_2B_POST_PATTERNS = [/idx_owner_claims_/, /idx_provider_revocations_/];
 const PHASE_2B_POST = POST_MIGRATIONS.filter((sql) =>
   PHASE_2B_POST_PATTERNS.some((pattern) => pattern.test(sql))
 );

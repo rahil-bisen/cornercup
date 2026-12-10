@@ -18,6 +18,7 @@ import {
   releaseStatement,
   staffOrderUpdateStatement,
   NEVER_PAID_SQL,
+  UNVERIFIED_SQL,
   takeoverStatement,
   tombstoneStatement,
 } from "./orders.js";
@@ -4668,38 +4669,88 @@ async function closeCashfreeOrder(env, order) {
   await cashfreeApi(env, `/orders/${encodeURIComponent(order.payment_ref)}`, { method: "PATCH", body: { order_status: "TERMINATED" } });
 }
 
-// A ticket still new and unpaid this long after it was placed is abandoned.
+// A ticket still open and unpaid this long after it was placed is abandoned.
 export const UNPAID_ORDER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-// shortcut: at most this many per hourly run; a bigger backlog clears over the next runs.
 const EXPIRE_BATCH = 200;
+// One hourly run keeps taking batches until nothing is left or this much time has passed.
+export const EXPIRE_BUDGET_MS = 20_000;
+const OPEN_STATUS_SQL = "status IN ('new', 'preparing', 'ready')";
 
 // Hourly cron: cancels abandoned tickets through the same guarded statement and loyalty sync as the
-// board's Cancel button, marked cancelled_reason 'auto_expired'. Only status 'new' with no money ever
-// taken; the guards ride the UPDATE, so a payment or a staff tap that lands meanwhile wins.
-export async function expireUnpaidOrders(env, now = new Date()) {
+// board's Cancel button. Any open status ('new', 'preparing', 'ready'), older than 24 hours, and either:
+// - never paid: cancelled_reason 'auto_expired';
+// - "guest says paid by UPI" (payment_status 'submitted') that staff never checked: 'auto_expired_unverified',
+//   with every payment field left as it was, so the owner can still find it and check their bank app.
+//   One with a Cashfree order is asked about at the gateway first, and confirmed instead if it was paid.
+// Served, cancelled and paid tickets are never touched. The guards ride the UPDATE, so a payment or a
+// staff tap that lands meanwhile wins. Rows are walked by id, so one left alone isn't read twice in a run.
+export async function expireUnpaidOrders(env, now = new Date(), { ctx, budgetMs = EXPIRE_BUDGET_MS, clock = Date.now } = {}) {
+  const started = clock();
   const cutoff = new Date(now.getTime() - UNPAID_ORDER_MAX_AGE_MS).toISOString();
-  const { results } = await env.DB.prepare(
-    `SELECT id, cafe_id, payment_method, payment_ref FROM orders WHERE status = 'new' AND created_at < ? AND ${NEVER_PAID_SQL} ORDER BY created_at LIMIT ?`
-  )
-    .bind(cutoff, EXPIRE_BATCH)
-    .all();
+  const at = now.toISOString();
   const cancelled = [];
-  for (const row of results || []) {
-    const result = await staffOrderUpdateStatement(env, {
-      cafeId: row.cafe_id,
-      orderId: row.id,
-      sets: ["status = ?", "cancelled_reason = ?", "updated_at = ?"],
-      params: ["cancelled", "auto_expired", now.toISOString()],
-      expectedStatus: "new",
-      guardNeverPaid: true,
-    }).run();
-    if (Number(result && result.meta && result.meta.changes) !== 1) continue;
-    cancelled.push(row.id);
-    await closeCashfreeOrder(env, row);
-    await loyaltySync(env, { id: row.cafe_id }, row.id);
+  const counts = { auto_expired: 0, auto_expired_unverified: 0, confirmedAtGateway: 0, gatewayUnreachable: 0 };
+  const cafes = new Map();
+  let lastId = "";
+  let more = true;
+  while (more && clock() - started < budgetMs) {
+    const { results } = await env.DB.prepare(
+      `SELECT id, cafe_id, status, payment_method, payment_ref, payment_status FROM orders WHERE ${OPEN_STATUS_SQL} AND created_at < ? ` +
+        `AND ((${NEVER_PAID_SQL}) OR (${UNVERIFIED_SQL})) AND id > ? ORDER BY id LIMIT ?`
+    )
+      .bind(cutoff, lastId, EXPIRE_BATCH)
+      .all();
+    const rows = results || [];
+    more = rows.length === EXPIRE_BATCH;
+    for (const row of rows) {
+      if (clock() - started >= budgetMs) {
+        more = false;
+        break;
+      }
+      lastId = row.id;
+      const unverified = row.payment_status === "submitted";
+      if (unverified && (await paidAtGateway(env, row, cafes, ctx, counts))) continue;
+      const reason = unverified ? "auto_expired_unverified" : "auto_expired";
+      const result = await staffOrderUpdateStatement(env, {
+        cafeId: row.cafe_id,
+        orderId: row.id,
+        sets: ["status = ?", "cancelled_reason = ?", "updated_at = ?"],
+        params: ["cancelled", reason, at],
+        expectedStatus: row.status,
+        guardNeverPaid: !unverified,
+        guardUnverified: unverified,
+      }).run();
+      if (Number(result && result.meta && result.meta.changes) !== 1) continue;
+      cancelled.push(row.id);
+      counts[reason] += 1;
+      await closeCashfreeOrder(env, row);
+      await loyaltySync(env, { id: row.cafe_id }, row.id);
+    }
   }
-  if (cancelled.length) console.log("Auto-cancelled abandoned unpaid orders", { count: cancelled.length, orderIds: cancelled });
+  const unfinished = more ? " (time budget used up; the rest go next hour)" : "";
+  console.log(`Auto-cancelled abandoned orders${unfinished}`, { total: cancelled.length, ...counts, ms: clock() - started });
   return cancelled;
+}
+
+// A 'submitted' ticket with a Cashfree order: true when the gateway says it was paid (it is confirmed
+// through the usual path) or can't be reached (left for the next run), so it must not be cancelled.
+async function paidAtGateway(env, row, cafes, ctx, counts) {
+  if (paymentProvider(env) !== "cashfree" || !cashfreeConfigured(env) || !row.payment_ref) return false;
+  if (row.payment_method !== "cashfree" && row.payment_method !== "counter") return false;
+  if (!cafes.has(row.cafe_id)) cafes.set(row.cafe_id, await env.DB.prepare("SELECT * FROM cafes WHERE id = ?").bind(row.cafe_id).first());
+  const cafe = cafes.get(row.cafe_id);
+  const order = cafe && (await env.DB.prepare(`SELECT ${CASHFREE_ORDER_COLUMNS} FROM orders WHERE id = ? AND cafe_id = ?`).bind(row.id, row.cafe_id).first());
+  if (!order) return true;
+  const result = await settleCashfreeOrder(env, cafe, order, ctx, "expire");
+  if (result.unreachable) {
+    counts.gatewayUnreachable += 1;
+    return true;
+  }
+  if (result.status === "confirmed" || result.status === "counter") {
+    counts.confirmedAtGateway += 1;
+    return true;
+  }
+  return false;
 }
 
 // Stamps never get in the way of a payment or a staff action: a failure is logged (no phone) and the
