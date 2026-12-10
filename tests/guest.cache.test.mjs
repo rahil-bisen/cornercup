@@ -16,6 +16,11 @@ const cacheOf = async (path) => (await worker.fetch(new Request(`https://cornerq
 test("hashed assets are immutable, HTML always revalidates, staff pages are never stored", async () => {
   assert.equal((await cacheOf("/assets/main-Dts058rE.js")).get("cache-control"), "public, max-age=31536000, immutable");
   assert.equal((await cacheOf("/assets/main-BuByJw8P.css")).get("cache-control"), "public, max-age=31536000, immutable");
+  assert.equal((await cacheOf("/fonts/inter-latin.woff2")).get("cache-control"), "public, max-age=31536000, immutable");
+  // Public images aren't hashed: a week, refreshed in the background, never immutable.
+  for (const file of ["/img/phone-menu.webp", "/img/cup/coffee.webp", "/og.png", "/og/pricing.png", "/favicon.ico", "/apple-touch-icon.png"]) {
+    assert.equal((await cacheOf(file)).get("cache-control"), "public, max-age=604800, stale-while-revalidate=86400", file);
+  }
   for (const page of ["/", "/c/chai-kona/t/3", "/c/chai-kona/menu", "/qr-code-menu"]) {
     assert.equal((await cacheOf(page)).get("cache-control"), "no-cache", page);
   }
