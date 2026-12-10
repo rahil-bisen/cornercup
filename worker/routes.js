@@ -5,7 +5,7 @@
 // Keep this in step with the routes in src/main.jsx. A café slug is lowercase letters, digits and
 // hyphens (see slugify in worker/db.js); a table is its number; an order id is the random code.
 
-const SLUG = "[a-z0-9-]{1,60}";
+export const SLUG = "[a-z0-9-]{1,60}";
 const LEGAL_PAGES = ["about", "contact", "pricing", "terms", "privacy", "refund"];
 
 const APP_PATHS = [
@@ -13,6 +13,8 @@ const APP_PATHS = [
   // CornerQR's own pages, linked from the homepage footer (src/pages/Info.jsx).
   /^\/(about|contact|terms|privacy|refund-policy)\/?$/,
   /^\/operator\/?$/,
+  // The owner sign-in finder: asks for the café link, then opens /c/<slug>/owner.
+  /^\/owner\/?$/,
   new RegExp(`^/c/${SLUG}/?$`),
   new RegExp(`^/c/${SLUG}/menu/?$`),
   new RegExp(`^/c/${SLUG}/t/[0-9]{1,6}/?$`),

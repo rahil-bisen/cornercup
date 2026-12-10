@@ -39,6 +39,8 @@ export default function CqFooter() {
               <Link to="/terms">Terms &amp; conditions</Link>
               <Link to="/privacy">Privacy policy</Link>
               <Link to="/refund-policy">Refund &amp; cancellation</Link>
+              {/* Plain link: the footer is also on the static pages, outside the router. */}
+              <a href="/owner">Owner login</a>
             </nav>
           </div>
         </div>

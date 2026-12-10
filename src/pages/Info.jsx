@@ -1,9 +1,10 @@
-import { useEffect } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import "./home.css";
 import CqFooter from "./CqFooter.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
+import { slugFromLink } from "../lib/cafeLink.js";
 
 const UPDATED = "10 December 2026";
 
@@ -176,6 +177,50 @@ export function ContactPage() {
         <div className="cq-contactcard"><h2 className="cq-h">Address</h2><p>{COMPANY.name}<br />{COMPANY.address}</p></div>
       </div>
       <p className="cq-articlelede">Want CornerQR at your café? Message us and we will have a demo menu ready to scan within a day.</p>
+    </Shell>
+  );
+}
+
+// One place for every owner to start: their sign-in page is /c/<slug>/owner, so this asks for the café
+// link and goes there. Nothing is looked up or stored; a wrong but valid name shows "Café not found".
+export function OwnerLoginPage() {
+  const navigate = useNavigate();
+  const [link, setLink] = useState("");
+  const [error, setError] = useState("");
+  const submit = (event) => {
+    event.preventDefault();
+    const slug = slugFromLink(link);
+    if (!slug) {
+      setError("That doesn't look like a café link. Type the name after /c/, for example chai-kona.");
+      return;
+    }
+    navigate(`/c/${slug}/owner`);
+  };
+  return (
+    <Shell title="Owner login" description="Sign in to your CornerQR owner dashboard." path="/owner">
+      <form className="cq-form" onSubmit={submit} noValidate>
+        <div className="cq-field">
+          <label htmlFor="owner-link">Your café link</label>
+          <input
+            id="owner-link"
+            className="cq-input"
+            value={link}
+            onChange={(event) => { setLink(event.target.value); setError(""); }}
+            autoComplete="url"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            aria-invalid={error ? "true" : undefined}
+            aria-describedby={error ? "owner-link-hint owner-link-error" : "owner-link-hint"}
+          />
+          <p className="cq-fieldhint" id="owner-link-hint">It's the name in your link: cornerqr.in/c/your-cafe</p>
+          {error && <p className="cq-fielderr" id="owner-link-error" role="alert">{error}</p>}
+        </div>
+        <button type="submit" className="cq-btn cq-btn-dark">Continue</button>
+        <p className="cq-fieldhint">
+          Forgot your link? <a href={`https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent("Hi CornerQR, I forgot my café link.")}`} target="_blank" rel="noopener noreferrer">Ask us on WhatsApp</a>
+        </p>
+      </form>
     </Shell>
   );
 }
