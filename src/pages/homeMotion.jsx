@@ -5,7 +5,7 @@
 // HTML, so nothing here may render a starting style on the server: a reveal starts with no animation
 // props, and only after hydration are the elements still below the fold hidden, ready to rise in when
 // they are scrolled to. Whatever is already on screen when the page opens never blinks out.
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, forwardRef, useEffect, useRef, useState } from "react";
 import { m, stagger, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
 import { SPRING, useMotionReady } from "../lib/motionRoot.jsx";
 
@@ -58,9 +58,10 @@ export function Reveal({ as = "div", group = false, children, ...rest }) {
 }
 
 // A child of <Reveal group>: it follows the group's state.
-export function Item({ as = "div", children, ...rest }) {
-  return createElement(m[as], { variants: ITEM, ...rest }, children);
-}
+// Forwards its ref so a caller can measure the element (the soda fill stops above the "Get started" line).
+export const Item = forwardRef(function Item({ as = "div", children, ...rest }, ref) {
+  return createElement(m[as], { ref, variants: ITEM, ...rest }, children);
+});
 
 export function useFinePointer() {
   const [fine, setFine] = useState(false);
