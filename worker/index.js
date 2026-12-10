@@ -5,6 +5,7 @@ import { purgeExpiredRows } from "./cleanup.js";
 import { winbackCron } from "./loyalty.js";
 import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
+import { bootTarget, injectBoot, loadBoot, withinBudget } from "./boot.js";
 import { isPrerenderedPath } from "./seo-routes.js";
 import site from "../site.json" with { type: "json" };
 import { scrubBreadcrumb, scrubEvent, scrubPath } from "../src/lib/scrub.js";
@@ -64,6 +65,25 @@ const handler = {
     // falls back to it), so the browser can route it. Any other path is a real 404.
     if (isStaticPath(url.pathname)) {
       return withSecurityHeaders(withCaching(await env.ASSETS.fetch(request), url.pathname));
+    }
+    if (isAppPath(url.pathname) && bootTarget(url)) {
+      // A guest menu: the page and its first data, fetched side by side (worker/boot.js). A fresh GET
+      // for the page, so a conditional request can never come back as a 304 with nothing to add to.
+      const [page, boot] = await Promise.all([
+        env.ASSETS.fetch(new Request(url.toString())),
+        withinBudget(loadBoot(env, ctx, url, request.headers.get("cf-connecting-ip") || "")),
+      ]);
+      if (!boot || !page.ok) {
+        return withSecurityHeaders(withRobots(withCaching(page, url.pathname), url.pathname));
+      }
+      const headers = new Headers(page.headers);
+      headers.delete("content-length");
+      headers.delete("etag");
+      headers.delete("last-modified");
+      // It carries today's prices and stock, so it is never stored.
+      headers.set("cache-control", "no-store");
+      const html = injectBoot(await page.text(), boot);
+      return withSecurityHeaders(withRobots(new Response(html, { status: page.status, headers }), url.pathname));
     }
     if (isAppPath(url.pathname)) {
       // The bare domain gets home.html: the homepage already rendered (scripts/prerender.mjs), so search

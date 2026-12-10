@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, cafeSlug } from "./api.js";
+import { initialConfig, saveCache } from "./bootData.js";
 
 // One entry per café, so browsing two clients' menus in two tabs never shows the other's name.
 const pending = new Map();
@@ -17,6 +18,7 @@ export function loadSiteConfig(options) {
   const { signal: _sharedRequestIgnoresSignal, ...shared } = options || {};
   const request = api("/api/config", shared);
   pending.set(key, request);
+  request.then((config) => saveCache(key, { config }), () => {});
   // A rejected or timed-out request must not stay cached: without this, one bad moment pins the café's
   // config to a dead promise for the rest of the session and even a retry re-uses it. Only this exact
   // request is dropped, so a newer one that already took the slot is never evicted behind its back.
@@ -39,7 +41,8 @@ export function useSiteConfigState(revision = 0) {
   // Which café this page is on right now. Moving between cafés inside the app keeps the component
   // mounted, so the slug has to drive the fetch or the new café would inherit the old one's settings.
   const slug = cafeSlug() || "";
-  const [state, setState] = useState({ slug, config: null, error: null });
+  // The embedded or saved settings show at once; the request below refreshes them.
+  const [state, setState] = useState(() => ({ slug, config: initialConfig(slug), error: null }));
   // Bumped only by retry(), so a second attempt is always something the guest chose — there is no
   // timer that could spin here.
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +51,7 @@ export function useSiteConfigState(revision = 0) {
     let alive = true;
     // A retry of the café already on screen keeps what it is showing; a different café starts blank,
     // because one café's name or service mode inside another's menu is exactly the bug to avoid.
-    setState((current) => ({ slug, config: current.slug === slug ? current.config : null, error: null }));
+    setState((current) => ({ slug, config: current.slug === slug ? current.config : initialConfig(slug), error: null }));
 
     loadSiteConfig()
       .then((data) => {
@@ -56,7 +59,11 @@ export function useSiteConfigState(revision = 0) {
       })
       .catch((err) => {
         // A request the caller withdrew says nothing about the café, so it is not shown as a failure.
-        if (alive && !(err && err.canceled)) setState({ slug, config: null, error: err });
+        // Settings already on screen (embedded or saved) stay when a refresh fails, unless the café is gone.
+        if (alive && !(err && err.canceled))
+          setState((current) =>
+            current.slug === slug && current.config && !isCafeNotFound(err) ? current : { slug, config: null, error: err }
+          );
       });
 
     // The cleanup also covers the request that was still in flight when the café changed: its answer

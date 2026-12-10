@@ -5,6 +5,7 @@ import { cafeName, isCafeNotFound, useCafeTitle, useSiteConfigState } from "../l
 import CafeNotFound from "../components/CafeNotFound.jsx";
 import { isCurrentScope, menuScope } from "../lib/menuScope.js";
 import { loadMenu } from "../lib/menuData.js";
+import { initialMenu } from "../lib/bootData.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { filterMenu, nonVegFilterUseful, searchUseful, vegFilterUseful } from "../lib/menuFilter.js";
 import DietMark from "../components/DietMark.jsx";
@@ -114,7 +115,13 @@ export default function Menu() {
   const activeTable = counterService ? "" : tableId;
   // A menu or table list is tagged with what it was fetched for, so one café's answer can never be
   // rendered under another café's header — not even in the frame before the new request lands.
-  const [menuState, setMenuState] = useState({ scope: null, data: null });
+  // The menu the Worker embedded in the page, or this phone's saved copy, shows straight away; the
+  // request below then refreshes it.
+  const [menuState, setMenuState] = useState(() => {
+    const path = activeTable ? `/api/menu?table=${encodeURIComponent(activeTable)}` : counterService ? "/api/menu" : "";
+    const held = path ? initialMenu(cafeSlug() || "", path) : null;
+    return held ? { scope: menuScope({ cafeKey, tableId: activeTable, counterService }), data: held } : { scope: null, data: null };
+  });
   const [tablesState, setTablesState] = useState({ scope: null, rows: [] });
   const [error, setError] = useState("");
   // Each failed resource gets its own message and its own retry counter, so a retry re-runs exactly one
@@ -188,6 +195,8 @@ export default function Menu() {
   // café refetches even when the table number and the service mode stay identical.
   const menuScopeKey = menuScope({ cafeKey, tableId: activeTable, counterService });
   const data = isCurrentScope(menuState.scope, menuScopeKey) ? menuState.data : null;
+  const shownMenu = useRef(null);
+  shownMenu.current = data;
   const tables = isCurrentScope(tablesState.scope, cafeKey) ? tablesState.rows : [];
   // A café that exists but has not added any items yet. Without this the page rendered its header over
   // an empty body, which reads as broken rather than "not ready".
@@ -296,11 +305,13 @@ export default function Menu() {
     loadMenu(activeTable ? `/api/menu?table=${encodeURIComponent(activeTable)}` : "/api/menu", { fresh: menuAttempt > 0 })
       .then((payload) => {
         if (alive) setMenuState({ scope: menuScopeKey, data: payload });
-        // The order page is the next screen; fetch its code now so placing an order never waits on it.
-        import("./OrderStatus.jsx").catch(() => {});
       })
       .catch((err) => {
-        if (alive && !(err && err.canceled)) setError(err.message);
+        if (!alive || (err && err.canceled)) return;
+        // A menu already on screen (embedded or saved) stays when a background refresh fails, unless
+        // the table or café is gone. Checkout re-checks prices and stock either way.
+        if (shownMenu.current && err.status !== 404) return;
+        setError(err.message);
       });
     return () => {
       alive = false;
@@ -407,6 +418,12 @@ export default function Menu() {
   const [reopenCart, setReopenCart] = useState(false);
 
   const itemCount = lines.reduce((sum, line) => sum + line.qty, 0);
+  // The order page is the next screen once the cart has something (or an order is open): fetch its code
+  // then, so it never competes with the menu's own first load, and placing an order never waits on it.
+  const wantsOrderPage = itemCount > 0 || showComeback;
+  useEffect(() => {
+    if (wantsOrderPage) import("./OrderStatus.jsx").catch(() => {});
+  }, [wantsOrderPage]);
   // The sheet (and its animation code) downloads with the first item added, well before it can be
   // opened, and then stays mounted so it can slide closed.
   const sheetUsed = useRef(false);
@@ -695,6 +712,7 @@ export default function Menu() {
         setPlaceError(`Order ${joinLabel} is closed, so these items will go in as a new order. Tap the button again to send them.`);
       } else {
         setPlaceError(err.message);
+        if (err && err.status === 409) setMenuAttempt((n) => n + 1);
       }
     } finally {
       setPlacing(false);
@@ -772,6 +790,9 @@ export default function Menu() {
       }
       if (err && LOCATION_CODES.includes(err.code)) forgetGuestLocation(cafeSlug());
       setPlaceError(err.message);
+      // "Just sold out" (409): the menu on screen may be the embedded or saved copy, so refresh it and the
+      // item shows as sold out next to the message.
+      if (err && err.status === 409) setMenuAttempt((n) => n + 1);
     } finally {
       setPlacing(false);
     }
@@ -803,7 +824,7 @@ export default function Menu() {
                     const live = index < 30;
                     index += 1;
                     const src = resolveMenuImage(item, category.name);
-                    const priority = src ? (photos < 2 ? "high" : photos < 4 ? "eager" : false) : false;
+                    const priority = src && photos < 4 ? "high" : false;
                     if (src) photos += 1;
                     return (
                       <MenuItemCard

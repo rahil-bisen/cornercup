@@ -23,8 +23,8 @@ const ContactPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default
 const OwnerLoginPage = lazy(() => import("./pages/Info.jsx").then((m) => ({ default: m.OwnerLoginPage })));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const Operator = lazy(() => import("./pages/Operator.jsx"));
-// Guest pages other than the menu: the order page is prefetched as soon as the menu has loaded
-// (src/pages/Menu.jsx), so placing an order never waits on it.
+// Guest pages other than the menu: the order page is prefetched once the cart has an item or an order
+// is open (src/pages/Menu.jsx), so placing an order never waits on it.
 const OrderStatus = lazy(() => import("./pages/OrderStatus.jsx"));
 const Landing = lazy(() => import("./pages/Landing.jsx"));
 const Legal = lazy(() => import("./pages/Legal.jsx"));
@@ -218,7 +218,7 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 const rootElement = document.getElementById("root");
 const path = window.location.pathname;
 // A table QR: ask for the café's settings and its menu together, before React has even rendered.
-prefetchGuestData(path);
+prefetchGuestData(path, window.location.search);
 if (PRERENDERED[path] && rootElement.firstElementChild) {
   PRERENDERED[path]().then((element) => hydrateRoot(rootElement, <App prerendered={{ path, element }} />));
 } else {
