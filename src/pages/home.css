@@ -330,3 +330,8 @@ html{scroll-behavior:smooth}
    Last in the file so it wins over the 760px rules above. */
 @media (max-width:400px){.cq-logo{gap:8px;font-size:19px}.cq-logo svg{width:28px;height:28px}.cq-links a.cq-ownerlink{margin-right:8px;font-size:13px}.cq-links .cq-btn-sm{padding:0 12px;font-size:14px}}
 @media (max-width:370px){.cq-logo .cq-h{display:none}}
+
+/* Far-below sections skip layout and paint until they come near; sizes are rough desktop heights. */
+#who{content-visibility:auto;contain-intrinsic-size:auto 400px}
+#pricing{content-visibility:auto;contain-intrinsic-size:auto 900px}
+.cq-faq{content-visibility:auto;contain-intrinsic-size:auto 600px}
