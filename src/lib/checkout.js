@@ -69,6 +69,7 @@ export function checkoutAction(pending, body) {
 // Resolves a pending checkout that no longer matches the cart. Only a terminal answer from the
 // server retires the key: a network or server failure keeps it, so a second order is never created
 // on a guess.
+// It only retires an unfinished checkout claim; it never cancels or changes a placed order.
 export async function abandonPendingCheckout(storageKey, call) {
   const pending = readCheckout(storageKey);
   if (!pending) return { state: "none" };
