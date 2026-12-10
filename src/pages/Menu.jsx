@@ -28,7 +28,7 @@ import { MAX_QTY, addIfAllowed, addToCart, canAdd, itemGroups, lineKey, migrateC
 import UsualCard from "../components/UsualCard.jsx";
 import { cleanMobile, readSavedPhone, savePhone } from "../lib/upiPoll.js";
 import { CartLoyalty, HowItWorks, StampCard, loyaltyCartLines } from "../components/Loyalty.jsx";
-import { clearActiveOrder, readActiveOrder, writeActiveOrder } from "../lib/activeOrder.js";
+import { clearActiveOrder, comebackDecision, readActiveOrder, writeActiveOrder } from "../lib/activeOrder.js";
 import { LOCATION_REASON, forgetGuestLocation, guestLocation, locationCheckApplies } from "../lib/guestLocation.js";
 import { orderLabel } from "../lib/orderNumber.js";
 
@@ -47,6 +47,55 @@ export default function Menu() {
   const queryTable = search.get("table");
   const linkTable = routeTable || queryTable;
   const cafeKey = cafeSlug() || "cafe";
+  // The guest's open order at this café (remembered on this device), shown as a bar so pressing back
+  // or re-scanning the QR never makes it look lost. Polled every 15 s while the tab is visible.
+  const [comeback, setComeback] = useState(null);
+  useEffect(() => {
+    const entry = readActiveOrder(cafeSlug());
+    if (!entry) return undefined;
+    let cancelled = false;
+    let timer = null;
+    const stop = () => {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    };
+    const run = () =>
+      api(`/api/orders/${encodeURIComponent(entry.orderId)}`, { headers: { "x-order-token": entry.trackToken } })
+        .then((payload) => ({ order: payload.order }), (error) => ({ error }))
+        .then((result) => {
+          if (cancelled) return;
+          const { show, clear } = comebackDecision(result);
+          if (clear) {
+            clearActiveOrder(cafeSlug(), entry.orderId);
+            stop();
+            cancelled = true;
+          }
+          // No answer keeps whatever was last shown; an answer replaces it.
+          if (result.order || clear) setComeback(show ? { entry, order: result.order } : null);
+        });
+    const start = () => {
+      if (timer === null && !cancelled) timer = setInterval(run, 15 * 1000);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        if (!cancelled) run();
+        start();
+      } else stop();
+    };
+    run();
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cafeKey]);
+  // Hidden while the "Adding to Order" banner already names the same order.
+  const showComeback = Boolean(comeback) && !(adding && adding.orderId === comeback.entry.orderId);
+  // Where the cart goes: the order "Add something else" attached, else the open order from the bar.
+  const joinTarget = adding || (comeback ? { ...comeback.entry, queueNo: comeback.order.queueNo } : null);
+  const joinLabel = joinTarget ? orderLabel({ id: joinTarget.orderId, queueNo: joinTarget.queueNo }) : "";
   const { config, error: configError, retry: retryConfig } = useSiteConfigState();
   const cafe = cafeName(config);
   useCafeTitle(config, "Menu", isCafeNotFound(configError));
@@ -385,7 +434,7 @@ export default function Menu() {
   }, [loyaltyOn, savedPhone]);
   const loyaltyPhone = loyaltyOn ? savedPhone || cleanMobile(phoneInput) : null;
   // Rewards and offers belong to a new order, never to items added to one.
-  const discountLines = loyaltyOn && !adding
+  const discountLines = loyaltyOn && !joinTarget
     ? loyaltyCartLines({ card, useReward, offer: useReward ? null : typedOffer, subtotalCents: total })
     : [];
   const cartTotal = total + discountLines.reduce((sum, line) => sum + line.priceCents, 0);
@@ -617,15 +666,15 @@ export default function Menu() {
 
   // Items for the attached order: same lines, its own retry-safe key, and the order's tracking token.
   const addToOrder = async () => {
-    const addKey = `${checkoutKey}:add:${adding.orderId}`;
+    const addKey = `${checkoutKey}:add:${joinTarget.orderId}`;
     setPlacing(true);
     try {
       const located = checkLocation ? await guestLocation(cafeSlug()) : {};
       const body = JSON.stringify({ items: buildCheckoutPayload().items, ...located });
       const attempt = openCheckout(addKey, body);
-      const payload = await api(`/api/orders/${encodeURIComponent(adding.orderId)}/items`, {
+      const payload = await api(`/api/orders/${encodeURIComponent(joinTarget.orderId)}/items`, {
         method: "POST",
-        headers: { "Idempotency-Key": attempt.key, "x-order-token": adding.trackToken },
+        headers: { "Idempotency-Key": attempt.key, "x-order-token": joinTarget.trackToken },
         body: attempt.body,
       });
       clearCheckout(addKey);
@@ -633,15 +682,16 @@ export default function Menu() {
       setCart({});
       setItemNotes({});
       setSheetOpen(false);
-      navigate(orderLink(payload.order, adding.trackToken, adding.tableId));
+      navigate(orderLink(payload.order, joinTarget.trackToken, joinTarget.tableId));
     } catch (err) {
       if (err && (err.code === "idempotency_key_reused" || err.code === "order_closed")) clearCheckout(addKey);
       if (err && LOCATION_CODES.includes(err.code)) forgetGuestLocation(cafeSlug());
       if (err && err.code === "order_closed") {
         // Served, cancelled or yesterday's: the same cart goes in as a new order on the next tap.
-        clearActiveOrder(cafeSlug(), adding.orderId);
+        clearActiveOrder(cafeSlug(), joinTarget.orderId);
         setAdding(null);
-        setPlaceError(`Order ${addingLabel} is closed, so these items will go in as a new order. Tap the button again to send them.`);
+        setComeback(null);
+        setPlaceError(`Order ${joinLabel} is closed, so these items will go in as a new order. Tap the button again to send them.`);
       } else {
         setPlaceError(err.message);
       }
@@ -652,7 +702,7 @@ export default function Menu() {
 
   const placeOrder = async () => {
     setPlaceError("");
-    if (adding) return addToOrder();
+    if (joinTarget) return addToOrder();
     if (!activeTable && !counterService) {
       setPlaceError("Pick your table first — the kitchen needs to know where to bring it.");
       return;
@@ -810,7 +860,7 @@ export default function Menu() {
   }
 
   return (
-    <main className="menu-page">
+    <main className={`menu-page${showComeback ? " has-order-bar" : ""}`}>
       <header className="menu-head">
         <span className="brand-mark small brand-initial" aria-hidden="true">
           {(cafe || "").trim().charAt(0).toUpperCase() || "☕"}
@@ -1054,7 +1104,7 @@ export default function Menu() {
       {/* Springs up with the first item and slides away when the cart empties. The count and total
           roll to their new value; the live region announces the final value once. */}
       <AnimatePresence initial={false}>
-        {itemCount > 0 && (
+        {(itemCount > 0 || showComeback) && (
           <m.div
             key="cart-bar"
             className="cart-bar-wrap"
@@ -1062,11 +1112,13 @@ export default function Menu() {
             exit={reduceMotion ? undefined : { y: "110%" }}
             transition={reduceMotion ? INSTANT : SPRING}
           >
+            {showComeback && <ComebackBar order={comeback.order} to={orderLink(comeback.order, comeback.entry.trackToken, comeback.entry.tableId)} slim={itemCount > 0} />}
+            {itemCount > 0 && (
             <CoffeeCartBar count={itemCount} onClick={() => setSheetOpen(true)}>
               <span className="cart-count">
                 <Roll value={itemCount} />
               </span>
-              <span className="cart-label">{adding ? `Add to Order ${addingLabel}` : `${itemCount === 1 ? "item" : "items"} in your order`}</span>
+              <span className="cart-label">{joinTarget ? `Add to Order ${joinLabel}` : `${itemCount === 1 ? "item" : "items"} in your order`}</span>
               <span className="cart-total">
                 <Roll value={total} text={money(total)} />
               </span>
@@ -1074,6 +1126,7 @@ export default function Menu() {
                 →
               </span>
             </CoffeeCartBar>
+            )}
           </m.div>
         )}
       </AnimatePresence>
@@ -1121,7 +1174,7 @@ export default function Menu() {
             lines={lines}
             note={note}
             // Additions carry no order-wide note, so the box is hidden rather than silently dropped.
-            onNote={adding ? null : setNote}
+            onNote={joinTarget ? null : setNote}
             itemNotes={itemNotes}
             onItemNote={setItemNote}
             onQty={setQty}
@@ -1130,12 +1183,12 @@ export default function Menu() {
             undo={sheetOpen ? undoToast : null}
             onClose={() => setSheetOpen(false)}
             onPlace={placeOrder}
-            placeLabel={adding ? `Add to Order ${addingLabel}` : ""}
+            placeLabel={joinTarget ? `Add to Order ${joinLabel}` : ""}
             locationNote={checkLocation ? LOCATION_REASON : ""}
             total={cartTotal}
             discountLines={discountLines}
             loyaltySlot={
-              loyaltyOn && !adding ? (
+              loyaltyOn && !joinTarget ? (
                 <CartLoyalty
                   config={config}
                   card={card}
@@ -1173,6 +1226,23 @@ const CustomiseSheet = lazy(() => import("../components/CustomiseSheet.jsx"));
 
 const INSTANT = { duration: 0 };
 const CARD_EXIT = { opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeOut" } };
+
+// The "continue your order" bar: what the guest owes, or how the order is coming along.
+function ComebackBar({ order, to, slim }) {
+  const label = orderLabel(order);
+  const due = order.dueCents > 0;
+  const ready = order.status === "ready";
+  const text = due ? `Order ${label} · ${money(order.dueCents)} unpaid` : ready ? `Order ${label} · Ready! Collect it` : `Order ${label} · Preparing…`;
+  return (
+    <Link className={`order-bar${slim ? " slim" : ""}`} to={to} aria-label={`${text}: open your order${due ? " to pay" : ""}`}>
+      <span className={`order-bar-dot ${due ? "due" : ready ? "ready" : "cooking"}`} aria-hidden="true" />
+      <span className="order-bar-text">{text}</span>
+      <span className="order-bar-go" aria-hidden="true">
+        {due ? "Pay now →" : "→"}
+      </span>
+    </Link>
+  );
+}
 
 // One menu card. Memoised: adding an item re-renders only that card. With `live`, it fades out and
 // collapses when a filter hides it, and the cards around it slide into place (Motion layout).
