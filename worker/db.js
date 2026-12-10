@@ -1,7 +1,7 @@
 import { hashPassword } from "./passwords.js";
 
 // Bump when SCHEMA, MIGRATIONS, POST_MIGRATIONS, or their startup bootstrap changes.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS app_schema_state (
@@ -308,8 +308,8 @@ export const MIGRATIONS = [
   // Today's menu (v7): an item the owner marks out for today carries the café's next midnight here and
   // comes back on its own after it. NULL means an ordinary sold-out switch, which stays until changed.
   "ALTER TABLE menu_items ADD COLUMN off_until TEXT",
-  // Why a ticket was cancelled (v8). 'auto_expired' is the hourly cleanup of abandoned unpaid tickets;
-  // NULL is a staff Cancel.
+  // Why a ticket was cancelled (v8). 'auto_expired' is the hourly cleanup of abandoned unpaid tickets,
+  // 'auto_expired_unverified' of ones whose UPI payment staff never checked; NULL is a staff Cancel.
   "ALTER TABLE orders ADD COLUMN cancelled_reason TEXT",
   // The guest menu and settings are cached for a short while (worker/publicCache.js); every owner change
   // bumps this (v9), so the next guest gets a new cache entry instead of the old menu.
@@ -351,6 +351,10 @@ export const POST_MIGRATIONS = [
   // by recency. The TOTP row itself needs no index: its primary key is the query.
   "CREATE INDEX IF NOT EXISTS idx_owner_totp_recovery_cafe ON owner_totp_recovery (cafe_id)",
   "CREATE INDEX IF NOT EXISTS idx_owner_totp_challenges_expires ON owner_totp_challenges (expires)",
+  // Schema 10: the hourly purge (worker/cleanup.js) finds dead rows by expiry in these too.
+  "CREATE INDEX IF NOT EXISTS idx_csrf_tokens_expires ON csrf_tokens (expires)",
+  "CREATE INDEX IF NOT EXISTS idx_provider_revocations_expires ON provider_revocations (expires)",
+  "CREATE INDEX IF NOT EXISTS idx_winback_codes_expires ON winback_codes (expires_at)",
   "CREATE INDEX IF NOT EXISTS idx_auth_events_cafe ON auth_events (cafe_id, created)",
   // Schema 3: loyalty lookups are per member.
   "CREATE INDEX IF NOT EXISTS idx_order_customer_customer ON order_customer (customer_id)",

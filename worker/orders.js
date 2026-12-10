@@ -362,12 +362,15 @@ export function paymentStatusSets(paymentStatus, now) {
 // No money ever taken on the ticket: not paid online, no "Payment received", nothing paid before an
 // addition. 'submitted' (the guest says they paid by UPI) is left out: staff still have to check it.
 export const NEVER_PAID_SQL = "payment_status IN ('unpaid', 'failed', 'counter') AND paid_at IS NULL AND paid_cents = 0";
+// The guest says they paid by UPI and staff never checked it: no money recorded on the ticket.
+export const UNVERIFIED_SQL = "payment_status = 'submitted' AND paid_at IS NULL AND paid_cents = 0";
 
-export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus, guardNeverPaid }) {
+export function staffOrderUpdateStatement(env, { cafeId, orderId, sets, params, guardPaid, expectedStatus, guardNeverPaid, guardUnverified }) {
   const guard = guardPaid ? " AND payment_status != 'confirmed'" : "";
   const statusGuard = expectedStatus ? " AND status = ?" : "";
   const neverPaidGuard = guardNeverPaid ? ` AND ${NEVER_PAID_SQL}` : "";
-  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}${neverPaidGuard}`).bind(
+  const unverifiedGuard = guardUnverified ? ` AND ${UNVERIFIED_SQL}` : "";
+  return env.DB.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ? AND cafe_id = ?${guard}${statusGuard}${neverPaidGuard}${unverifiedGuard}`).bind(
     ...params,
     orderId,
     cafeId,

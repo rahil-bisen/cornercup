@@ -204,7 +204,9 @@ const CSV_LINE = [
   "printf('%.2f', o.total_cents / 100.0)",
   "o.payment_method",
   "o.payment_status",
-  "o.status",
+  // Auto-cancelled tickets say why, so the owner can tell them from a staff Cancel and check their bank app.
+  "CASE o.cancelled_reason WHEN 'auto_expired' THEN 'Auto-cancelled: not paid within 24 hours' " +
+    "WHEN 'auto_expired_unverified' THEN 'Auto-cancelled: UPI payment was never verified' ELSE o.status END",
 ]
   .map(sqlCell)
   .join(" || ',' || ");

@@ -5,6 +5,7 @@
 import { ensureDb } from "../../worker/db.js";
 import { json, readJson } from "../../worker/http.js";
 import { expireUnpaidOrders, handleApi, issueToken } from "../../worker/api.js";
+import { purgeExpiredRows } from "../../worker/cleanup.js";
 import { sha256Hex } from "../../worker/session.js";
 import {
   hashPassword,
@@ -961,6 +962,56 @@ export default {
     }
     if (url.pathname === "/expire-unpaid") {
       return json({ cancelled: await expireUnpaidOrders(env) });
+    }
+    // Test-only: the hourly expiry with Cashfree on and its API stubbed ({ response, status }), so a
+    // "guest says paid" ticket can be checked at the gateway first.
+    if (url.pathname === "/expire-with-gateway") {
+      const calls = [];
+      const realFetch = globalThis.fetch;
+      const stub = body.gateway || {};
+      globalThis.fetch = async (target, init) => {
+        calls.push({ url: String(target), method: (init && init.method) || "GET" });
+        return new Response(JSON.stringify(stub.response ?? []), { status: stub.status ?? 200, headers: { "content-type": "application/json" } });
+      };
+      try {
+        const cancelled = await expireUnpaidOrders(
+          { ...env, PAYMENT_PROVIDER: "cashfree", CASHFREE_APP_ID: "harness-cashfree-app", CASHFREE_SECRET_KEY: "harness-cashfree-secret", CASHFREE_ENV: "sandbox" },
+          new Date(),
+          { ctx: { waitUntil() {} } }
+        );
+        return json({ cancelled, gateway: calls });
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    }
+
+    // Test-only: the hourly purge of expired rows, and rows with a chosen expiry to purge.
+    if (url.pathname === "/purge-expired") {
+      return json(await purgeExpiredRows(env));
+    }
+    if (url.pathname === "/purge-seed") {
+      const p = String(body.prefix);
+      const t = Date.now();
+      const rows = [["dead", t - 60_000], ["live", t + 3_600_000]];
+      await env.DB.batch(
+        rows.flatMap(([kind, expires]) => [
+          env.DB.prepare("INSERT INTO owner_sessions (session_id, cafe_id, created, expires) VALUES (?, ?, ?, ?)").bind(`${p}-${kind}`, Number(body.cafeId), t - 120_000, expires),
+          env.DB.prepare("INSERT INTO operator_sessions (session_id, created, expires) VALUES (?, ?, ?)").bind(`${p}-${kind}`, t - 120_000, expires),
+          env.DB.prepare("INSERT INTO csrf_tokens (token_hash, operator_key_hash, expires, created) VALUES (?, 'k', ?, ?)").bind(`${p}-${kind}`, expires, t - 120_000),
+        ])
+      );
+      return json({ ok: true });
+    }
+    if (url.pathname === "/purge-check") {
+      const p = String(body.prefix);
+      const out = {};
+      for (const [table, col] of [["owner_sessions", "session_id"], ["operator_sessions", "session_id"], ["csrf_tokens", "token_hash"]]) {
+        const { results } = await env.DB.prepare(`SELECT ${col} AS k FROM ${table} WHERE ${col} LIKE ?`).bind(`${p}-%`).all();
+        out[table] = (results || []).map((r) => r.k.slice(p.length + 1)).sort();
+        if (body.remove) await env.DB.prepare(`DELETE FROM ${table} WHERE ${col} LIKE ?`).bind(`${p}-%`).run();
+      }
+      if (body.remove) await env.DB.prepare("DELETE FROM rate_limits WHERE key LIKE ?").bind(`${p}-%`).run();
+      return json(out);
     }
 
     // Test-only: many orders at once, each { id, status, paymentStatus, paidAt, createdAt, totalCents }.

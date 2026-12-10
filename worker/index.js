@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { ensureDb } from "./db.js";
 import { expireUnpaidOrders, handleApi } from "./api.js";
+import { purgeExpiredRows } from "./cleanup.js";
 import { winbackCron } from "./loyalty.js";
 import { gatewayName, json, withSecurityHeaders as withHeaders } from "./http.js";
 import { isAppPath, isStaticPath, notFoundResponse } from "./routes.js";
@@ -74,14 +75,15 @@ const handler = {
     return withSecurityHeaders(notFoundResponse());
   },
 
-  // Hourly: cancel abandoned unpaid tickets. Daily at 06:00 IST (00:30 UTC): refresh each café's
+  // Hourly: cancel abandoned unpaid tickets, then purge expired sessions, tokens and limits. Daily at 06:00 IST (00:30 UTC): refresh each café's
   // win-back list and its offer codes.
   // Awaited, not handed to waitUntil, so a failing job reaches Sentry before the run ends.
-  async scheduled(event, env) {
+  async scheduled(event, env, ctx) {
     if (!env.DB) return;
-    const job = event.cron === HOURLY_CRON ? expireUnpaidOrders : winbackCron;
     await ensureDb(env);
-    await job(env);
+    if (event.cron !== HOURLY_CRON) return winbackCron(env);
+    await expireUnpaidOrders(env, new Date(), { ctx });
+    await purgeExpiredRows(env);
   },
 };
 
