@@ -6,6 +6,7 @@ import { ensureDb } from "../../worker/db.js";
 import { json, readJson } from "../../worker/http.js";
 import { expireUnpaidOrders, handleApi, issueToken } from "../../worker/api.js";
 import { purgeExpiredRows } from "../../worker/cleanup.js";
+import { injectBoot, loadBoot } from "../../worker/boot.js";
 import { sha256Hex } from "../../worker/session.js";
 import {
   hashPassword,
@@ -986,6 +987,14 @@ export default {
     }
 
     // Test-only: the hourly purge of expired rows, and rows with a chosen expiry to purge.
+    // Test-only: the boot data the Worker would embed in a guest menu page (worker/boot.js), and that
+    // page's head with it injected. body: { path: "/c/<slug>/t/1" }.
+    if (url.pathname === "/boot-probe") {
+      const page = new URL(String(body.path || ""), url.origin);
+      const boot = await loadBoot(env, { waitUntil() {} }, page, "203.0.113.7");
+      return json({ boot, html: injectBoot("<html><head><title>x</title></head><body></body></html>", boot) });
+    }
+
     if (url.pathname === "/purge-expired") {
       return json(await purgeExpiredRows(env));
     }
