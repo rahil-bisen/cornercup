@@ -50,3 +50,14 @@ export function clearActiveOrder(slug, orderId) {
     }
   }
 }
+
+// What the menu does with the remembered order once the server has answered: show the "continue your
+// order" bar, and whether to forget the entry. The server's canAddItems already means "today's, not
+// served or cancelled". A refusal (not found, wrong token) forgets it; no answer at all (offline, a
+// server error) keeps it for the next try.
+export function comebackDecision({ order, error } = {}) {
+  if (order) return { show: Boolean(order.canAddItems), clear: !order.canAddItems };
+  const status = error && error.status;
+  const refused = status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return { show: false, clear: Boolean(refused) };
+}
