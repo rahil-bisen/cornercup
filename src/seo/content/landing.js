@@ -147,7 +147,7 @@ export const LANDING = [
   {
     path: "/cafe-menu-qr",
     title: "Café Menu QR Code – Order & Pay from the Table | CornerQR",
-    description: "A café menu QR code that lets guests order and pay from their table or the counter. Pickup numbers for takeaway, table numbers for dine-in. Free pilot.",
+    description: "A café menu QR code that lets guests order and pay from their table or the counter. Pickup numbers for takeaway, table numbers for dine-in. 14-day free trial.",
     h1: "Café Menu QR Code – Order & Pay from the Table",
     eyebrow: "Café menu QR",
     lede: "Cafés live on speed: a quick chai, a coffee to go, a sandwich before the next meeting. A café menu QR code lets guests order the moment they sit down or walk in, and pay without queuing.",
