@@ -4,7 +4,7 @@
 // thumbnail; a line that arrives while the sheet is open slides in from the top with a warm glow.
 // Transform and opacity only; with reduced motion everything still works, just without movement.
 import { useRef, useState } from "react";
-import { m, useReducedMotion } from "motion/react";
+import { m, useReducedMotionConfig } from "motion/react";
 import { money } from "../lib/money.js";
 import { MAX_QTY, canAdd } from "../lib/cartLines.js";
 import { optionsSummary, problemText } from "../lib/cartLines.js";
@@ -18,7 +18,7 @@ const THRESHOLD = -150; // past this, letting go removes
 const EXIT = { opacity: 0, x: "-100%", transition: { duration: 0.2, ease: "easeIn" } };
 
 export default function CartLine({ line, isNew, note, noteOpen, onOpenNote, onCloseNote, onNote, onQty, onEdit, onRemove }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const move = reduce ? INSTANT : SNAPPY;
   const [revealed, setRevealed] = useState(false);
   const dragged = useRef(false);

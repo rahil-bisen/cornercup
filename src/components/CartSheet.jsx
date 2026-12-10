@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { money } from "../lib/money.js";
 import CartLine from "./CartLine.jsx";
 import Roll from "./motion/Roll.jsx";
@@ -72,7 +72,7 @@ function OpenCartSheet({
   const fadeIn = useEnter({ opacity: 0 }, { opacity: 1 });
   const slideUp = useEnter({ y: "100%" }, { y: 0 });
   const drag = useDragControls();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   // Lines already in the cart when it opened don't play the "new line" entrance; later ones do.
   const openedWith = useRef(new Set(lines.map((line) => line.key)));
   // Emptied while open: show the empty cup, then close after 1.2 s unless the guest touches the sheet.

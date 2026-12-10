@@ -10,7 +10,7 @@ import { filterMenu, nonVegFilterUseful, searchUseful, vegFilterUseful } from ".
 import DietMark from "../components/DietMark.jsx";
 import { money } from "../lib/money.js";
 import { checkoutPaymentMethod, gatewayEnabled, paymentTestMode } from "../lib/payments.js";
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 import { SNAPPY, SPRING, useEnter, useMotionReady } from "../lib/motionRoot.jsx";
 import Roll from "../components/motion/Roll.jsx";
 import {
@@ -22,6 +22,7 @@ import {
   readCheckout,
 } from "../lib/checkout.js";
 import { flyToCart } from "../lib/flyToCart.js";
+import { isLite } from "../lib/lite.js";
 import CoffeeCartBar from "../components/CoffeeCartBar.jsx";
 import { PoweredBy } from "../components/SiteFooter.jsx";
 import { MAX_QTY, addIfAllowed, addToCart, canAdd, itemGroups, lineKey, migrateCart, replaceLine, resolveLines, setLineQty } from "../lib/cartLines.js";
@@ -318,7 +319,7 @@ export default function Menu() {
     const pillBox = pill.getBoundingClientRect();
     if (pillBox.left >= railBox.left + 8 && pillBox.right <= railBox.right - 8) return;
     const reduceMotion =
-      typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      isLite() || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     rail.scrollBy({
       left: pillBox.left - railBox.left - (railBox.width - pillBox.width) / 2,
       behavior: reduceMotion ? "auto" : "smooth",
@@ -435,7 +436,7 @@ export default function Menu() {
     setReopenCart(false);
     if (lines.length) setSheetOpen(true);
   }, [reopenCart, lines.length]);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   const tap = reduceMotion ? INSTANT : SNAPPY;
   const barIn = useEnter({ y: "110%" }, { y: 0 });
 
@@ -1004,8 +1005,8 @@ export default function Menu() {
             {(() => {
               // Layout and exit animations for the first 30 cards only; beyond that cards just switch.
               let index = 0;
-              // The first photo on the menu is fetched first; the rest load as they scroll into view.
-              let photoShown = false;
+              // The first 2 photos are fetched first, the first 4 straight away; the rest as they scroll near.
+              let photos = 0;
               return visibleCategories.map((category) => (
                 <m.section
                   key={category.name}
@@ -1022,8 +1023,8 @@ export default function Menu() {
                         const live = index < 30;
                         index += 1;
                         const src = resolveMenuImage(item, category.name);
-                        const priority = Boolean(src) && !photoShown;
-                        if (src) photoShown = true;
+                        const priority = src ? (photos < 2 ? "high" : photos < 4 ? "eager" : false) : false;
+                        if (src) photos += 1;
                         return (
                           <MenuItemCard
                             key={item.id}
@@ -1203,7 +1204,7 @@ const MenuItemCard = memo(function MenuItemCard({ item, src, priority, qty, cust
             height="72"
             loading={priority ? "eager" : "lazy"}
             // React 18 passes the lowercase attribute through as is.
-            fetchpriority={priority ? "high" : undefined}
+            fetchpriority={priority === "high" ? "high" : undefined}
             decoding="async"
             onError={() => actions.broken(src)}
           />
