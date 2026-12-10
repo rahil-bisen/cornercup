@@ -80,14 +80,14 @@ let LX = -0.45, LY = -0.7, LZ = 0.55;
 const FOC = 46;
 const CHIPS = [[380, -210], [400, 150], [40, 300]]; // chip offsets from the cup centre (desktop px)
 
-export function mountQrCup(section) {
+export function mountQrCup(section, { still = false } = {}) {
   if (typeof window.matchMedia !== "function") return () => {};
   const $ = (s) => section.querySelector(s);
   const $$ = (s) => Array.from(section.querySelectorAll(s));
   const stick = $(".qc-stick"), cv = $(".qc-canvas"), ctx = cv.getContext("2d");
   const t0 = $(".qc-t0"), t1 = $(".qc-t1"), t2 = $(".qc-t2"), cta = $(".qc-cta"), hint = $(".qc-hint"), bar = $(".qc-bar i");
   const photos = $$(".qc-ph"), chips = $$(".qc-chip"), fls = [...photos, ...chips];
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!ctx) { section.classList.add("qc-static"); return () => {}; }
   const { cubes, M } = buildScene();
 

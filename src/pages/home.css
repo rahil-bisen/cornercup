@@ -214,6 +214,8 @@ html{scroll-behavior:smooth}
 .cq-contact>*{position:relative}
 /* The soda canvas (src/components/soda-fill.css) stays absolute behind the content, not relative like the rest. */
 .cq-contact>.soda-fill{position:absolute}
+/* Lite: no soda script; the box itself shows the full, still glass (the soda's own colours). */
+.lite .cq-contact{background:linear-gradient(180deg,#c2410c 0,#c2410c 18px,#ffe6cc 18px,#ffe6cc 20px,#ff9a3c 20px,#f7781f 8%,#e2560e 55%,#b13a06 100%)}
 /* The soda is lighter than the box, so the text gets a soft dark shadow to stay readable on it. */
 .cq-contact .cq-contacteyebrow{color:#fff}
 .cq-contact .cq-contacteyebrow,.cq-contact .cq-bigh,.cq-contact .cq-contactlede{text-shadow:0 1px 2px rgba(90,25,0,.55),0 0 14px rgba(120,35,0,.35)}

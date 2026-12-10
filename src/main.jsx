@@ -6,8 +6,12 @@ import "./styles.css";
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
 import { report } from "./lib/monitor.js";
 import { MotionRoot } from "./lib/motionRoot.jsx";
+import { isLite } from "./lib/lite.js";
 import Menu from "./pages/Menu.jsx";
 import { prefetchGuestData } from "./lib/menuData.js";
+
+// Before anything renders, so CSS can switch weak phones to the still version (src/lib/lite.js).
+if (isLite()) document.documentElement.classList.add("lite");
 
 // The staff screens (and the QR-code library only they use) load when they are opened, so a guest on a
 // slow phone connection downloads just the menu, cart and tracking code.
