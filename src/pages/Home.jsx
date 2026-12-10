@@ -15,6 +15,7 @@ import QrCup from "./QrCup.jsx";
 import CqFooter from "./CqFooter.jsx";
 import TrialForm from "../components/TrialForm.jsx";
 import SodaFill from "../components/SodaFill.jsx";
+import { isLite } from "../lib/lite.js";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
@@ -83,7 +84,7 @@ function useCursorTrail() {
   useEffect(() => {
     const box = document.getElementById("cq-trail");
     if (!box || typeof window.matchMedia !== "function") return undefined;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || isLite()) return undefined;
     if (window.matchMedia("(pointer: coarse)").matches) return undefined;
     const bits = Array.from(box.children);
     // Sized here, not with a style attribute: the homepage is prerendered, and the CSP blocks style

@@ -421,6 +421,12 @@ button {
   scroll-margin-top: 64px;
 }
 
+/* Sections well below the first screen skip layout and paint until they come near (weak phones). */
+.menu-section:nth-child(n + 4) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
+
 .menu-section h2 {
   font-size: 1.1rem;
   padding: 0 4px 10px;
@@ -640,6 +646,13 @@ button {
 /* Closing: the sheet is sliding away (CartSheet), so taps go through to the menu. */
 .sheet-backdrop.leaving {
   pointer-events: none;
+}
+
+/* CartSheet's one-time warm-up copy: laid out, never seen or reachable. */
+.sheet-backdrop.sheet-ghost {
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
 }
 
 .sheet {

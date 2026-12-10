@@ -13,6 +13,7 @@
 // if this never takes over; reduced motion shows the finished code and pill at once.
 import { useEffect, useRef, useState } from "react";
 import { m, useReducedMotion } from "motion/react";
+import { isLite } from "../../lib/lite.js";
 
 const N = 21;
 const FINDERS = [
@@ -79,7 +80,7 @@ export default function QrBuild({ pill = "Order received", label = "Illustration
   // Viewport events only fire once Motion's features are in, so this needs no "ready" check (reading one
   // here raced: the event could arrive before the re-render that made it true, and the intro never ran).
   const enter = () => {
-    if (reduced || off || !away.current) return;
+    if (reduced || off || isLite() || !away.current) return;
     away.current = false;
     // Already on screen when the page opened and the squares have shown (slow scripts): leave them be.
     setPhase((p) => (p === "rest" && performance.now() > 3400 && window.scrollY < 10 ? "done" : "scatter"));

@@ -1,6 +1,7 @@
 // CornerQR intro: scattered QR squares fly in and snap into a QR code, a scan beam sweeps the whole
 // screen, a green "Order received" pill pops, then the QR shrinks into the nav logo and the page shows.
 // Plain canvas + requestAnimationFrame, no dependencies. About 2.3 seconds. Any tap or key skips ahead.
+import { isLite } from "../lib/lite.js";
 
 const N = 25; // modules per side
 const FLY = 800; // all squares have landed by here (ms)
@@ -60,6 +61,7 @@ export function shouldPlayIntro() {
   try {
     if (typeof window === "undefined") return false;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    if (isLite()) return false;
     if (navigator.webdriver) return false;
     // Search engines and link previews get the page itself, never the cover.
     if (/bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp/i.test(navigator.userAgent || "")) return false;

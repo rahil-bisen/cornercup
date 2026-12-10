@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import "./qr-cup.css";
+import { isLite } from "../lib/lite.js";
 
 const PHOTOS = [
   ["masala", "₹20"],
@@ -19,7 +20,8 @@ export default function QrCup() {
     let destroy = null;
     const start = () =>
       import("./qrCup.js").then(({ mountQrCup }) => {
-        if (live) destroy = mountQrCup(node);
+        // Lite: the script's still path draws the finished cup once, with no animation loop.
+        if (live) destroy = mountQrCup(node, { still: isLite() });
       });
     if (typeof IntersectionObserver !== "function") {
       start();

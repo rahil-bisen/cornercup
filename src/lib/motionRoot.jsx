@@ -3,6 +3,7 @@
 // reducedMotion="user": people who ask their device for less motion get no movement, only fades.
 import { useSyncExternalStore } from "react";
 import { LazyMotion, MotionConfig } from "motion/react";
+import { isLite } from "./lite.js";
 
 let ready = false;
 const listeners = new Set();
@@ -17,7 +18,8 @@ const loadFeatures = () =>
 export function MotionRoot({ children }) {
   return (
     <LazyMotion features={loadFeatures} strict>
-      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+      {/* Lite (weak phone, slow network): every Motion animation behaves as reduced. */}
+      <MotionConfig reducedMotion={isLite() ? "always" : "user"}>{children}</MotionConfig>
     </LazyMotion>
   );
 }

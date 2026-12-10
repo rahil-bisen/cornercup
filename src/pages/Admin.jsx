@@ -19,6 +19,7 @@ import FlipNumber from "../components/motion/FlipNumber.jsx";
 import { LoyaltyTab, WinbackTab } from "./AdminLoyalty.jsx";
 import { shiftSalesDate } from "../../worker/sales.js";
 import { COMPANY } from "./company.js";
+import { shrinkPhoto } from "../lib/shrinkPhoto.js";
 
 const OptionsPanel = lazy(() => import("./AdminOptions.jsx"));
 
@@ -1775,7 +1776,7 @@ function MenuTab({ call, csrfToken }) {
     setError("");
     try {
       const form = new FormData();
-      form.append("file", pending.file);
+      form.append("file", await shrinkPhoto(pending.file));
       // The photo is a credential-adjacent mutation like sign-out-everywhere, so it carries the same
       // CSRF proof the settings save does.
       await call(`/api/admin/menu/${item.id}/image`, {

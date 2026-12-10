@@ -6,7 +6,7 @@
 //   Sold-out options are greyed and marked. Defaults start selected. The Add button stays disabled
 //   and says what is missing ("Choose a size") until every required group is filled.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { m, useReducedMotion } from "motion/react";
+import { m, useReducedMotionConfig } from "motion/react";
 import { money } from "../lib/money.js";
 import { placeholderInitial, resolveItemImage } from "../lib/menuImages.js";
 import { MAX_QTY, choiceProblem, defaultOptionIds, unitPrice } from "../lib/cartLines.js";
@@ -35,7 +35,7 @@ function CupIcon({ step, steps }) {
 }
 
 export default function CustomiseSheet({ item, groups, initial, editing = false, onSave, onClose }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const tap = reduce ? INSTANT : SNAPPY;
   const titleId = useId();
   const [chosen, setChosen] = useState(() => {

@@ -1,11 +1,12 @@
 // "Add to cart" projectile: a small copy of the item's photo (or a dot if there is no photo)
 // is thrown from the + button in an arc and drops into the cart bar, which then gives a little bump.
 // Web Animations API only, no dependencies. About 0.4 s.
+import { isLite } from "./lite.js";
 
 const MS = 400;
 
 export function flyToCart(button) {
-  if (!button || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (!button || isLite() || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   // A disabled + (the item is at its limit) adds nothing, so nothing is thrown.
   if (button.disabled || button.getAttribute("aria-disabled") === "true") return;
   const from = button.getBoundingClientRect();

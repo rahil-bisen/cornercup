@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, m, useDragControls, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { money } from "../lib/money.js";
 import CartLine from "./CartLine.jsx";
 import Roll from "./motion/Roll.jsx";
@@ -14,7 +14,26 @@ import { SNAPPY, SPRING, useEnter } from "../lib/motionRoot.jsx";
 // it mounted for that exit (and removes it at once if Motion has not loaded yet). It can also be dragged
 // down by its handle to close (past a quarter of its height, or a quick flick).
 export default function CartSheet(props) {
-  return <AnimatePresence>{props.open && <OpenCartSheet key="sheet" {...props} />}</AnimatePresence>;
+  // The first open on a weak phone spent ~0.5 s laying out text in font sizes and weights the menu hadn't
+  // used yet. So once, when the phone is next idle after this mounts (the first item added), a hidden,
+  // inert copy is laid out and removed; the guest's first tap then opens it as fast as later ones.
+  const [warm, setWarm] = useState("waiting");
+  useEffect(() => {
+    if (warm !== "waiting") return undefined;
+    const go = () => setWarm("now");
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(go, { timeout: 3000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(go, 1000);
+    return () => clearTimeout(id);
+  }, [warm]);
+  return (
+    <>
+      <AnimatePresence>{props.open && <OpenCartSheet key="sheet" {...props} />}</AnimatePresence>
+      {warm === "now" && !props.open && <OpenCartSheet {...props} ghost onWarmed={() => setWarm("done")} />}
+    </>
+  );
 }
 
 
@@ -53,8 +72,16 @@ function OpenCartSheet({
   placeLabel = "",
   // One line shown before the browser asks for location, when this café checks it for this order.
   locationNote = "",
+  // The hidden warm-up copy (see CartSheet): no focus, inert or key handling, removed after one layout.
+  ghost = false,
+  onWarmed = null,
 }) {
   const sheetRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!ghost) return;
+    void sheetRef.current?.offsetHeight; // lay it out now, while the phone is idle
+    onWarmed();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Which line's note field is open. A line that already has a note shows its field from the start.
   const [editingNote, setEditingNote] = useState(null);
   const itemCount = lines.reduce((sum, line) => sum + line.qty, 0);
@@ -72,13 +99,13 @@ function OpenCartSheet({
   const fadeIn = useEnter({ opacity: 0 }, { opacity: 1 });
   const slideUp = useEnter({ y: "100%" }, { y: 0 });
   const drag = useDragControls();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   // Lines already in the cart when it opened don't play the "new line" entrance; later ones do.
   const openedWith = useRef(new Set(lines.map((line) => line.key)));
   // Emptied while open: show the empty cup, then close after 1.2 s unless the guest touches the sheet.
   const [emptyCloseArmed, setEmptyCloseArmed] = useState(true);
   useEffect(() => {
-    if (lines.length > 0 || !emptyCloseArmed) return undefined;
+    if (ghost || lines.length > 0 || !emptyCloseArmed) return undefined;
     const timer = setTimeout(() => onCloseRef.current(), 1200);
     return () => clearTimeout(timer);
   }, [lines.length, emptyCloseArmed]);
@@ -94,7 +121,7 @@ function OpenCartSheet({
   // Runs while the sheet is present; its cleanup (un-inert, focus back to the opener) runs as soon as
   // the close starts, not after the slide-down, so the menu is usable straight away.
   useEffect(() => {
-    if (!present) return;
+    if (!present || ghost) return;
     const opener = document.activeElement;
     restoreRef.current = opener;
 
@@ -157,10 +184,11 @@ function OpenCartSheet({
 
   return (
     <m.div
-      className={present ? "sheet-backdrop" : "sheet-backdrop leaving"}
+      className={ghost ? "sheet-backdrop sheet-ghost" : present ? "sheet-backdrop" : "sheet-backdrop leaving"}
       onClick={onClose}
       role="presentation"
-      inert={present ? undefined : ""}
+      aria-hidden={ghost || undefined}
+      inert={present && !ghost ? undefined : ""}
       {...fadeIn}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}

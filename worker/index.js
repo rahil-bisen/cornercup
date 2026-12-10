@@ -135,7 +135,10 @@ function withCaching(response, pathname) {
   if (!response.ok) return response;
   const cacheControl = /^\/(assets|fonts)\//.test(pathname)
     ? "public, max-age=31536000, immutable"
-    : STAFF_PAGE.test(pathname)
+    : /^\/(img|og)\/|^\/(og\.png|favicon\.(ico|svg)|apple-touch-icon\.png)$/.test(pathname)
+      // Not hashed, so not immutable: a week, then refreshed in the background.
+      ? "public, max-age=604800, stale-while-revalidate=86400"
+      : STAFF_PAGE.test(pathname)
       ? "private, no-store"
       : isAppPath(pathname) || isPrerenderedPath(pathname)
         ? "no-cache"

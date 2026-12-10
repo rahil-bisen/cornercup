@@ -96,3 +96,6 @@
   .cart-bar.ccb, .ccb-bob, .ccb-wave, .ccb-slosh, .ccb-slosh i { animation: none; }
   .ccb-liquid { transition: none; }
 }
+/* Lite (src/lib/lite.js): a simple fill that rises with the count; no float, waves, slosh or bubbles. */
+.lite .cart-bar.ccb, .lite .ccb-bob, .lite .ccb-wave, .lite .ccb-slosh { animation: none; }
+.lite .ccb-slosh i { display: none; }

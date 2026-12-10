@@ -6,8 +6,12 @@ import "./styles.css";
 import { STARTUP_MESSAGE, subscribeStartupStatus } from "./lib/api.js";
 import { report } from "./lib/monitor.js";
 import { MotionRoot } from "./lib/motionRoot.jsx";
+import { isLite } from "./lib/lite.js";
 import Menu from "./pages/Menu.jsx";
 import { prefetchGuestData } from "./lib/menuData.js";
+
+// Before anything renders, so CSS can switch weak phones to the still version (src/lib/lite.js).
+if (isLite()) document.documentElement.classList.add("lite");
 
 // The staff screens (and the QR-code library only they use) load when they are opened, so a guest on a
 // slow phone connection downloads just the menu, cart and tracking code.
@@ -202,7 +206,14 @@ const PRERENDERED = {
   "/contact": () => import("./pages/Info.jsx").then((m) => <m.ContactPage />),
 };
 // Error reporting, only in a build that has a DSN; without one this line and the Sentry chunk are dropped.
-if (import.meta.env.VITE_SENTRY_DSN) import("./lib/sentry.js").then((m) => m.start()).catch(() => {});
+// Error reporting (34 KB) waits until the page has loaded and the phone is idle, so it never competes
+// with the menu for a slow connection or CPU. shortcut: errors in the first seconds aren't reported.
+if (import.meta.env.VITE_SENTRY_DSN) {
+  const startSentry = () => import("./lib/sentry.js").then((m) => m.start()).catch(() => {});
+  const idle = () => (window.requestIdleCallback ? requestIdleCallback(startSentry, { timeout: 4000 }) : setTimeout(startSentry, 1500));
+  if (document.readyState === "complete") idle();
+  else window.addEventListener("load", idle, { once: true });
+}
 
 const rootElement = document.getElementById("root");
 const path = window.location.pathname;
