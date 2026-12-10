@@ -167,3 +167,15 @@ test("the owner page of an unknown café shows 'Café not found', not a sign-in 
     await page.unmount();
   }
 });
+
+test("the order board does not show the CornerQR plan card (it lives in Café setup)", async () => {
+  const slug = "plan-card";
+  const page = await mount(slug, { config: async () => json(configFor(slug)) });
+  try {
+    await page.flush();
+    assert.ok(page.container.querySelector(".admin-brand"), "the signed-in board is showing");
+    assert.equal(page.container.querySelector(".plan-card"), null);
+  } finally {
+    await page.unmount();
+  }
+});

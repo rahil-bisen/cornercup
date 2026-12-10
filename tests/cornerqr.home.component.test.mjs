@@ -83,6 +83,10 @@ test("the CornerQR homepage renders, looks nothing up and links to the demo menu
     assert.equal(demo.length, 3, "all three demo buttons are there (hero, scroll story, closing banner)");
     assert.ok(demo.every((a) => a.getAttribute("href") === "#try"), "they scroll to Try it yourself");
     assert.ok(container.querySelector("section#try"), "the section they scroll to");
+    const pay = [...container.querySelectorAll("a")].find((a) => a.textContent.includes("Pay your plan"));
+    assert.equal(pay.getAttribute("href"), "https://payments.cashfree.com/forms/cornerqr-membership", "the monthly plan links to the payment form");
+    assert.equal(pay.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(pay.getAttribute("target"), "_blank");
     assert.ok(!hrefs.some((h) => /operator/.test(h || "")), "no public link to the operator console");
     for (const link of ["/about", "/contact", "/terms", "/privacy", "/refund-policy"]) {
       assert.ok(hrefs.includes(link), `the footer links to ${link}`);

@@ -5,4 +5,6 @@ export const COMPANY = {
   phone: "7875908369",
   whatsapp: "917875908369",
   price: "₹299",
+  // Cashfree payment form where cafés pay their plan. Empty hides every "Pay" link on the site.
+  payLink: "https://payments.cashfree.com/forms/cornerqr-membership",
 };

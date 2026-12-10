@@ -18,6 +18,7 @@ import { MotionButton } from "../components/MotionButton.jsx";
 import FlipNumber from "../components/motion/FlipNumber.jsx";
 import { LoyaltyTab, WinbackTab } from "./AdminLoyalty.jsx";
 import { shiftSalesDate } from "../../worker/sales.js";
+import { COMPANY } from "./company.js";
 
 const OptionsPanel = lazy(() => import("./AdminOptions.jsx"));
 
@@ -437,6 +438,30 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
       </div>
       )}
     </div>
+  );
+}
+
+// The café's own CornerQR subscription: a link to the Cashfree payment form, nothing more.
+function PlanCard() {
+  if (!COMPANY.payLink) return null;
+  return (
+    <section className="add-form plan-card" aria-labelledby="plan-card-title">
+      <div>
+        <h2 className="small" id="plan-card-title">Your CornerQR plan</h2>
+        <p className="muted small">
+          {COMPANY.price} per month after your 14-day free trial. Pay here when your trial ends. Use the phone
+          number registered with your café so we can match the payment.
+        </p>
+      </div>
+      <div className="plan-card-actions">
+        <a className="btn primary small-btn" href={COMPANY.payLink} target="_blank" rel="noopener noreferrer">
+          Pay {COMPANY.price}
+        </a>
+        <a className="muted small" href={`https://wa.me/${COMPANY.whatsapp}`} target="_blank" rel="noopener noreferrer">
+          Questions? WhatsApp us
+        </a>
+      </div>
+    </section>
   );
 }
 
@@ -1452,6 +1477,8 @@ function SettingsTab({ call, onSaved }) {
         <h1>Café setup</h1>
         <p className="muted small">One outlet, configured without touching code</p>
       </div>
+
+      <PlanCard />
 
       {missingContactDetails(savedSettings).length > 0 && (
         <p className="setup-warning" role="status">

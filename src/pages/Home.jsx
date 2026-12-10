@@ -534,6 +534,9 @@ export default function Home() {
             <p className="cq-mute3">per café, per month, after the 14-day free trial. Cancel any time.</p>
             <ul><li>Everything in the free pilot</li><li>Unlimited orders and tables</li><li>Support by email, phone and WhatsApp</li><li>Payment gateway charges are billed by Cashfree Payments</li></ul>
             <MotionLink href="#contact" className="cq-btn cq-btn-dark">Ask about this plan</MotionLink>
+            {COMPANY.payLink && (
+              <p className="cq-paylink"><a href={COMPANY.payLink} target="_blank" rel="noopener noreferrer">Already on CornerQR? Pay your plan →</a></p>
+            )}
           </Item>
         </Reveal>
       </section>
