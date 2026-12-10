@@ -14,6 +14,7 @@ import Intro from "./Intro.jsx";
 import QrCup from "./QrCup.jsx";
 import CqFooter from "./CqFooter.jsx";
 import TrialForm from "../components/TrialForm.jsx";
+import SodaFill from "../components/SodaFill.jsx";
 import { COMPANY } from "./company.js";
 import { setPageMeta } from "../lib/seo.js";
 import { SPRING, useEnter } from "../lib/motionRoot.jsx";
@@ -380,6 +381,7 @@ export default function Home() {
   const [qty, setQty] = useState({});
   const [stage, setStage] = useState(0);
   const [faq, setFaq] = useState(-1);
+  const sodaLevel = useRef(null);
 
   useCursorTrail();
 
@@ -553,7 +555,8 @@ export default function Home() {
 
       <section id="contact" className="cq-wrap cq-sec cq-lastsec">
         <Reveal group className="cq-contact">
-          <Item as="p" className="cq-contacteyebrow">Get started</Item>
+          <SodaFill levelRef={sodaLevel} />
+          <Item as="p" className="cq-contacteyebrow" ref={sodaLevel}>Get started</Item>
           <Item as="h2" className="cq-h cq-bigh">Start your 14-day free trial</Item>
           <Item as="p" className="cq-contactlede">Message us and we will have your demo menu ready to scan within a day.</Item>
           <Item className="cq-trialwrap"><TrialForm /></Item>
