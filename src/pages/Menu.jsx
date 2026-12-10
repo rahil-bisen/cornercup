@@ -727,6 +727,61 @@ export default function Menu() {
     }
   };
 
+  // The menu list, kept apart from the rest of the page: opening or closing the cart (or any other state
+  // it doesn't read) must not re-render every section, which on a weak phone also re-measured each one.
+  const menuSections = useMemo(
+    () => (
+      <div className="menu-sections">
+        {(() => {
+          // Layout and exit animations for the first 30 cards only; beyond that cards just switch.
+          let index = 0;
+          // The first 2 photos are fetched first, the first 4 straight away; the rest as they scroll near.
+          let photos = 0;
+          return visibleCategories.map((category) => (
+            <m.section
+              key={category.name}
+              id={sectionId(category.name)}
+              data-category={category.name}
+              className="menu-section"
+              layout={reduceMotion ? false : "position"}
+              transition={tap}
+            >
+              <h2>{category.name}</h2>
+              <ul className="menu-list">
+                <AnimatePresence initial={false} mode="popLayout">
+                  {category.items.map((item) => {
+                    const live = index < 30;
+                    index += 1;
+                    const src = resolveMenuImage(item, category.name);
+                    const priority = src ? (photos < 2 ? "high" : photos < 4 ? "eager" : false) : false;
+                    if (src) photos += 1;
+                    return (
+                      <MenuItemCard
+                        key={item.id}
+                        item={item}
+                        src={src}
+                        priority={priority}
+                        qty={qtyByItem.get(item.id) || 0}
+                        customise={customisable(item)}
+                        plusOne={lastAdd.id === item.id ? lastAdd.n : 0}
+                        live={live}
+                        reduce={Boolean(reduceMotion)}
+                        actions={actions}
+                      />
+                    );
+                  })}
+                </AnimatePresence>
+              </ul>
+            </m.section>
+          ));
+        })()}
+        <div ref={menuEnd} className="menu-end" aria-hidden="true" />
+      </div>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleCategories, reduceMotion, brokenImages, groupsById, qtyByItem, lastAdd, actions]
+  );
+
   // Everything that can stop the menu rendering is resolved into one failure with one retry. The café
   // itself comes first: until /api/config answers there is nothing to show a table picker for, and two
   // banners (tables + config) used to stack in the same card with two identical retries.
@@ -1001,52 +1056,7 @@ export default function Menu() {
             </div>
           )}
 
-          <div className="menu-sections">
-            {(() => {
-              // Layout and exit animations for the first 30 cards only; beyond that cards just switch.
-              let index = 0;
-              // The first 2 photos are fetched first, the first 4 straight away; the rest as they scroll near.
-              let photos = 0;
-              return visibleCategories.map((category) => (
-                <m.section
-                  key={category.name}
-                  id={sectionId(category.name)}
-                  data-category={category.name}
-                  className="menu-section"
-                  layout={reduceMotion ? false : "position"}
-                  transition={tap}
-                >
-                  <h2>{category.name}</h2>
-                  <ul className="menu-list">
-                    <AnimatePresence initial={false} mode="popLayout">
-                      {category.items.map((item) => {
-                        const live = index < 30;
-                        index += 1;
-                        const src = resolveMenuImage(item, category.name);
-                        const priority = src ? (photos < 2 ? "high" : photos < 4 ? "eager" : false) : false;
-                        if (src) photos += 1;
-                        return (
-                          <MenuItemCard
-                            key={item.id}
-                            item={item}
-                            src={src}
-                            priority={priority}
-                            qty={qtyByItem.get(item.id) || 0}
-                            customise={customisable(item)}
-                            plusOne={lastAdd.id === item.id ? lastAdd.n : 0}
-                            live={live}
-                            reduce={Boolean(reduceMotion)}
-                            actions={actions}
-                          />
-                        );
-                      })}
-                    </AnimatePresence>
-                  </ul>
-                </m.section>
-              ));
-            })()}
-            <div ref={menuEnd} className="menu-end" aria-hidden="true" />
-          </div>
+          {menuSections}
         </>
       )}
 

@@ -648,6 +648,13 @@ button {
   pointer-events: none;
 }
 
+/* CartSheet's one-time warm-up copy: laid out, never seen or reachable. */
+.sheet-backdrop.sheet-ghost {
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
 .sheet {
   width: 100%;
   max-width: 560px;
