@@ -101,6 +101,7 @@ async function openSetup(contact) {
   await flush();
   return {
     warning: () => container.querySelector(".setup-warning")?.textContent.replace(/\s+/g, " ") || "",
+    container,
     async unmount() {
       await act(async () => reactRoot.unmount());
       container.remove();
@@ -127,6 +128,25 @@ test("no warning once every contact detail is set", async () => {
   const page = await openSetup({ contactAddress: "1 Road", contactPhone: "000", contactEmail: "a@b.c" });
   try {
     assert.equal(page.warning(), "");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("Café setup shows the CornerQR plan card with a new-tab Pay link and WhatsApp help", async () => {
+  const page = await openSetup({ contactAddress: "1 Road", contactPhone: "000", contactEmail: "a@b.c" });
+  try {
+    const card = page.container.querySelector(".plan-card");
+    assert.ok(card, "the plan card is on Café setup");
+    assert.match(card.textContent, /Your CornerQR plan/);
+    assert.match(card.textContent, /₹299 per month after your 14-day free trial/);
+    const pay = [...card.querySelectorAll("a")].find((a) => /Pay ₹299/.test(a.textContent));
+    assert.equal(pay.getAttribute("href"), "https://payments.cashfree.com/forms/cornerqr-membership");
+    assert.equal(pay.getAttribute("target"), "_blank");
+    assert.equal(pay.getAttribute("rel"), "noopener noreferrer");
+    const help = [...card.querySelectorAll("a")].find((a) => /WhatsApp us/.test(a.textContent));
+    assert.equal(help.getAttribute("href"), "https://wa.me/917875908369");
+    assert.equal(help.getAttribute("rel"), "noopener noreferrer");
   } finally {
     await page.unmount();
   }

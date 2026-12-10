@@ -406,7 +406,6 @@ function AdminShell({ onSignOut, onSignOutEverywhere, csrfToken, cafe, payments,
         </div>
       </header>
       {paymentTestMode({ payments }) && <TestModeNotice />}
-      <PlanCard />
 
       <nav className="admin-tabs" aria-label="Staff sections">
         {tabs.map(([key, label]) => (
@@ -1478,6 +1477,8 @@ function SettingsTab({ call, onSaved }) {
         <h1>Café setup</h1>
         <p className="muted small">One outlet, configured without touching code</p>
       </div>
+
+      <PlanCard />
 
       {missingContactDetails(savedSettings).length > 0 && (
         <p className="setup-warning" role="status">

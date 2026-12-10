@@ -168,22 +168,13 @@ test("the owner page of an unknown café shows 'Café not found', not a sign-in 
   }
 });
 
-test("the signed-in board shows the CornerQR plan card with a new-tab Pay link and WhatsApp help", async () => {
+test("the order board does not show the CornerQR plan card (it lives in Café setup)", async () => {
   const slug = "plan-card";
   const page = await mount(slug, { config: async () => json(configFor(slug)) });
   try {
     await page.flush();
-    const card = page.container.querySelector(".plan-card");
-    assert.ok(card, "the plan card is on the board");
-    assert.match(card.textContent, /Your CornerQR plan/);
-    assert.match(card.textContent, /₹299 per month after your 14-day free trial/);
-    const pay = [...card.querySelectorAll("a")].find((a) => /Pay ₹299/.test(a.textContent));
-    assert.equal(pay.getAttribute("href"), "https://payments.cashfree.com/forms/cornerqr-membership");
-    assert.equal(pay.getAttribute("target"), "_blank");
-    assert.equal(pay.getAttribute("rel"), "noopener noreferrer");
-    const help = [...card.querySelectorAll("a")].find((a) => /WhatsApp us/.test(a.textContent));
-    assert.equal(help.getAttribute("href"), "https://wa.me/917875908369");
-    assert.equal(help.getAttribute("rel"), "noopener noreferrer");
+    assert.ok(page.container.querySelector(".admin-brand"), "the signed-in board is showing");
+    assert.equal(page.container.querySelector(".plan-card"), null);
   } finally {
     await page.unmount();
   }

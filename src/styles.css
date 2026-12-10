@@ -1998,16 +1998,16 @@ button {
   margin: 10px 16px 0;
 }
 
-/* Owner dashboard: the café's own CornerQR plan, in the same column as the tabs. */
-.admin > .plan-card {
-  margin: 12px max(20px, calc((100% - 1140px) / 2)) 0;
+/* Café setup: the café's own CornerQR plan, above the settings form. */
+.plan-card {
   grid-template-columns: 1fr auto;
   align-items: center;
+  margin-bottom: 14px;
 }
-.admin > .plan-card h2 {
+.plan-card h2 {
   margin: 0 0 4px;
 }
-.admin > .plan-card p {
+.plan-card p {
   margin: 0;
 }
 .plan-card-actions {
@@ -2016,8 +2016,7 @@ button {
   gap: 6px;
 }
 @media (max-width: 640px) {
-  .admin > .plan-card {
-    margin: 10px 16px 0;
+  .plan-card {
     grid-template-columns: 1fr;
   }
   .plan-card-actions {
