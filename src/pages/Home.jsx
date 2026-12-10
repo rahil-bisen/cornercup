@@ -29,7 +29,7 @@ import { CountUp, Item, Reveal, useFinePointer, useMagnetic, useMounted } from "
 // Same as index.html, so coming back here from another page restores the homepage's own.
 export const HOME_TITLE = "CornerQR – QR Code Menu & Ordering for Cafés in India | UPI Payments";
 export const HOME_DESCRIPTION =
-  "QR code menu and digital menu for cafés & restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. Free pilot.";
+  "QR code menu and digital menu for cafés & restaurants in India. Guests order from their phone and pay by UPI; orders reach your kitchen. 14-day free trial.";
 
 // ---- Fill these in. Anything left empty is hidden or worded neutrally, so the page is safe to ship. ----
 const DEMO_MENU_PATH = "#try"; // the "Try it yourself" section on this page
