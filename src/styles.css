@@ -1998,6 +1998,33 @@ button {
   margin: 10px 16px 0;
 }
 
+/* Owner dashboard: the café's own CornerQR plan, in the same column as the tabs. */
+.admin > .plan-card {
+  margin: 12px max(20px, calc((100% - 1140px) / 2)) 0;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.admin > .plan-card h2 {
+  margin: 0 0 4px;
+}
+.admin > .plan-card p {
+  margin: 0;
+}
+.plan-card-actions {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+@media (max-width: 640px) {
+  .admin > .plan-card {
+    margin: 10px 16px 0;
+    grid-template-columns: 1fr;
+  }
+  .plan-card-actions {
+    justify-items: start;
+  }
+}
+
 /* Owner board: the order moved itself on when its online payment arrived. */
 .auto-tag {
   margin-left: 8px;

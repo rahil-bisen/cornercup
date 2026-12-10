@@ -282,6 +282,7 @@ export const LANDING = [
       { h2: "What is never extra" },
       { p: "Some ordering systems charge separately for each table, each staff login, each menu change or each printed code. CornerQR does not. Add tables when you rearrange the floor, change prices every morning if you like, and sign in to the order board on as many phones and tablets as your kitchen needs. The monthly figure stays the same." },
       { p: "The only cost outside the subscription is the payment gateway's own fee on online payments, which Cashfree Payments charges per payment and shows on your account. Orders paid at the counter carry no fee from anyone." },
+      ...(COMPANY.payLink ? [{ p: `Cafés already using CornerQR can pay their monthly plan online [here](${COMPANY.payLink}).` }] : []),
       { h2: "Cancelling" },
       { p: "You can cancel at any time before your next renewal date, and you will not be charged for the following month. Our [refund and cancellation policy](/refund-policy) sets out the details." },
       { h2: "Running more than one café" },

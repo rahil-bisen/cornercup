@@ -126,6 +126,8 @@
 .cq-plan .cq-eyebrow{margin:0;font-size:14px;letter-spacing:.12em}
 .cq-price{font-size:44px;margin-top:12px!important}
 .cq-mute2{margin:6px 0 0;color:#c9b8a4}.cq-mute3{margin:6px 0 0;color:#6b5546}
+/* the monthly plan card: a quiet link for cafés already paying */
+.cq-paylink{margin:14px 0 0;font-size:14px}.cq-paylink a{color:var(--cq-soft);text-decoration:underline;text-underline-offset:3px}.cq-paylink a:hover{color:var(--cq-accent)}
 .cq-plan ul{margin:24px 0 28px;padding:0 0 0 20px;line-height:2;color:var(--cq-soft)}.cq-dark ul{color:#e9dccb}
 .cq-faq{padding-top:var(--cq-gap)}
 .cq-qa{border-bottom:1px solid var(--cq-line)}
