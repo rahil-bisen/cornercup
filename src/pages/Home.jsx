@@ -197,7 +197,7 @@ function NavBar() {
           <a href="#who">Who we are</a>
           <a href="#pricing">Pricing</a>
           <Link to="/owner" className="cq-ownerlink">Owner login</Link>
-          <MotionLink to="/contact" className="cq-btn cq-btn-light cq-btn-sm">Contact us</MotionLink>
+          <MotionLink href="#contact" className="cq-btn cq-btn-light cq-btn-sm">Start free trial</MotionLink>
         </div>
       </nav>
     </m.header>
@@ -279,7 +279,7 @@ function Hero({ mode, setMode }) {
               <MotionLink href={DEMO_MENU_PATH} className="cq-btn cq-btn-accent" primary magnetic={tryMagnet}>Try the demo menu</MotionLink>
               <MotionLink href="#contact" className="cq-btn cq-btn-ghost" magnetic={getMagnet}>Start free trial</MotionLink>
             </div>
-            <p className="cq-fine cq-fu cq-d5">Free pilot for your first café. Set up in a day.</p>
+            <p className="cq-fine cq-fu cq-d5">14 days free. Set up in a day.</p>
           </div>
 
           <div className="cq-cardwrap cq-fu cq-d3">
